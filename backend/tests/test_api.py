@@ -70,9 +70,16 @@ async def test_health(client):
     assert body['checks']['embedding_models_in_db'] == ['hash-ngram-v1']
 
 
-async def test_api_key(client, monkeypatch):
+async def test_admin_endpoints_need_admin_or_api_key(anon, monkeypatch):
     from src import settings
+    assert (await anon.get('/api/v1/documents')).status_code == 401          # 未登入
+    assert (await anon.get('/api/v1/health')).status_code == 200             # health 公開
+    # 一般會員：403
+    r = await anon.post('/api/v1/auth/register', json={'username': 'member', 'password': 'member-pass'})
+    member = {'Authorization': f"Bearer {r.json()['access_token']}"}
+    assert (await anon.get('/api/v1/documents', headers=member)).status_code == 403
+    # 未設定 API_KEY 時 X-API-Key 無效
+    assert (await anon.get('/api/v1/documents', headers={'X-API-Key': ''})).status_code == 401
     monkeypatch.setattr(settings, 'API_KEY', 'k')
-    assert (await client.get('/api/v1/documents')).status_code == 401
-    assert (await client.get('/api/v1/documents', headers={'X-API-Key': 'k'})).status_code == 200
-    assert (await client.get('/api/v1/health')).status_code == 200
+    assert (await anon.get('/api/v1/documents', headers={'X-API-Key': 'wrong'})).status_code == 401
+    assert (await anon.get('/api/v1/documents', headers={'X-API-Key': 'k'})).status_code == 200

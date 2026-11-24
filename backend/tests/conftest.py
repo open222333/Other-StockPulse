@@ -35,16 +35,35 @@ async def migrated():
     yield
 
 
+ADMIN = {'username': 'admin', 'password': 'admin-pass-123'}
+
+
 @pytest.fixture
-async def client(migrated):
+async def anon(migrated):
+    """未登入的 client；每個測試前清空資料並建立一個管理員帳號（ADMIN）。"""
     import httpx
     from sqlalchemy import text
 
-    from src.db import engine
+    from src.auth import hash_password
+    from src.db import SessionLocal, engine
     from src.embedding import build_provider
     from src.main import app
+    from src.models import User
     async with engine.begin() as conn:
-        await conn.execute(text('TRUNCATE documents CASCADE'))
+        await conn.execute(text('TRUNCATE documents, users CASCADE'))
+    async with SessionLocal() as s:
+        s.add(User(username=ADMIN['username'], name='管理員', role='admin',
+                   password_hash=hash_password(ADMIN['password'])))
+        await s.commit()
     app.state.provider = build_provider()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as c:
         yield c
+
+
+@pytest.fixture
+async def client(anon):
+    """以管理員登入的 client（管理 / 匯入端點用）。"""
+    r = await anon.post('/api/v1/auth/login', json=ADMIN)
+    assert r.status_code == 200, r.text
+    anon.headers['Authorization'] = f"Bearer {r.json()['access_token']}"
+    yield anon

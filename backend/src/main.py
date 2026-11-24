@@ -6,8 +6,8 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import select
 
 from src import settings
-from src.api import documents, health, search
-from src.api.deps import require_api_key
+from src.api import auth, documents, health, search
+from src.api.deps import require_admin_or_api_key
 from src.db import SessionLocal, engine
 from src.embedding import build_provider
 from src.models import Embedding
@@ -38,7 +38,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title='StockPulse API', version='0.1.0', lifespan=lifespan)
-api_deps = [Depends(require_api_key)]
-app.include_router(documents.router, prefix='/api/v1', dependencies=api_deps)
-app.include_router(search.router, prefix='/api/v1', dependencies=api_deps)
+# 文件匯入 / 模板內建搜尋：只給管理員或內部腳本（X-API-Key）；公開的資料端點另外建立
+admin_deps = [Depends(require_admin_or_api_key)]
+app.include_router(auth.router, prefix='/api/v1')
+app.include_router(documents.router, prefix='/api/v1', dependencies=admin_deps)
+app.include_router(search.router, prefix='/api/v1', dependencies=admin_deps)
 app.include_router(health.router, prefix='/api/v1')

@@ -1,4 +1,4 @@
-"""資料模型：documents 1─* chunks 1─* embeddings（每個模型一筆）。"""
+"""資料模型：documents 1─* chunks 1─* embeddings（每個模型一筆）；users（會員 / 管理員）。"""
 import uuid
 from datetime import datetime
 
@@ -55,3 +55,18 @@ class Embedding(Base):
     dim: Mapped[int] = mapped_column(Integer)
     embedding = mapped_column(Vector(settings.EMBEDDING_DIM))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class User(Base):
+    """會員。role：admin（管理後台）/ operator（保留給資料維運）/ viewer（一般會員）。"""
+    __tablename__ = 'users'
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id('usr'))
+    username: Mapped[str] = mapped_column(String(32))  # 唯一性：migration 0002 的 lower(username) 索引
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)  # 存小寫；唯一性同上
+    name: Mapped[str] = mapped_column(String(100), default='')
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16), default='viewer')
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -227,6 +227,23 @@ curl -X POST localhost:8000/api/v1/documents -H 'Content-Type: application/json'
 
 錯誤：Embedding 服務失敗 → `502`；內容為空 → `422`；API Key 錯誤 → `401`。
 
+## 會員與權限（StockPulse）
+
+| 端點 | 權限 |
+|---|---|
+| `POST /api/v1/auth/login` | 公開；帳號或 Email + 密碼，回 `{access_token, token_type, expires_in, user}` |
+| `POST /api/v1/auth/register` | 公開（`ALLOW_REGISTRATION=true`）；建立一般會員 `viewer` 並直接登入 |
+| `GET /api/v1/auth/me` | 需登入（`Authorization: Bearer <token>`） |
+| `POST /api/v1/auth/change-password` | 需登入 |
+| `/api/v1/documents`、`/api/v1/search` | 管理員，或帶 `X-API-Key`（有設定 `API_KEY` 時，給爬蟲 / 腳本） |
+| `/api/v1/health` | 公開 |
+
+- 角色：`admin`（管理後台）/ `operator`（保留給資料維運）/ `viewer`（一般會員）
+- 密碼以 Argon2 雜湊；token 為 JWT（HS256），角色每次以資料庫為準，停用帳號立即失效
+- 路由依賴：`get_optional_user`（公開頁，可選登入）、`get_current_user`（需登入）、`require_role('admin')`
+- 第一個管理員：`python -m scripts.create_admin <帳號>`
+- 正式環境必須設定 `JWT_SECRET`
+
 ## 搜尋模式
 
 | 模式 | 方式 | 適合 |

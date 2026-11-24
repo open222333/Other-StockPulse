@@ -61,3 +61,39 @@ class SearchOut(BaseModel):
     mode: str
     model: str
     results: list[SearchHit]
+
+
+# ── 會員 ──
+USERNAME_PATTERN = r'^[A-Za-z0-9_.-]{3,32}$'
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=255, description='帳號或 Email')
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RegisterIn(BaseModel):
+    username: str = Field(pattern=USERNAME_PATTERN, description='3–32 字元：英數字、底線、點、減號')
+    password: str = Field(min_length=8, max_length=256)
+    email: str | None = Field(default=None, max_length=255, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+    name: str = Field(default='', max_length=100)
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    name: str
+    email: str | None = None
+    role: Literal['admin', 'operator', 'viewer']
+
+
+class SessionOut(BaseModel):
+    access_token: str
+    token_type: str = 'bearer'
+    expires_in: int
+    user: UserOut

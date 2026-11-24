@@ -40,5 +40,12 @@ HNSW_EF_SEARCH=100
 HNSW_ITERATIVE_SCAN=true
 
 [API]
-; 設定後所有 /api/v1（health 除外）需帶 X-API-Key header；建議用環境變數 API_KEY
-; 留空 = 不驗證，僅限本機 / 內網使用
+; 內部匯入用金鑰：爬蟲 / 腳本呼叫管理端點時帶 X-API-Key；請用環境變數 API_KEY
+; 留空 = 管理端點只接受管理員登入
+
+[AUTH]
+; JWT 簽章金鑰請用環境變數 JWT_SECRET（openssl rand -hex 32）
+; 登入有效時間（分鐘），預設 7 天
+JWT_EXPIRE_MINUTES=10080
+; 開放一般會員自行註冊（自選股、追蹤通知）
+ALLOW_REGISTRATION=true

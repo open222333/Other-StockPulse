@@ -32,5 +32,12 @@ SEARCH_RRF_K = get_int('SEARCH', 'SEARCH_RRF_K', 60)
 HNSW_EF_SEARCH = get_int('SEARCH', 'HNSW_EF_SEARCH', 100)
 HNSW_ITERATIVE_SCAN = get_bool('SEARCH', 'HNSW_ITERATIVE_SCAN', True)  # pgvector 0.8+ 才會啟用
 
-API_KEY = get_setting('API', 'API_KEY', '')     # 留空 = 不驗證（僅限本機 / 內網）
+# 內部匯入用金鑰（爬蟲 / 腳本呼叫管理端點時帶 X-API-Key）；留空 = 只接受管理員登入
+API_KEY = get_setting('API', 'API_KEY', '')
+
+# ── 會員登入（JWT）──
+# 正式環境必填（openssl rand -hex 32）；留空時啟動自動產生，重啟後所有登入失效
+JWT_SECRET = get_setting('AUTH', 'JWT_SECRET', '')
+JWT_EXPIRE_MINUTES = get_int('AUTH', 'JWT_EXPIRE_MINUTES', 60 * 24 * 7)
+ALLOW_REGISTRATION = get_bool('AUTH', 'ALLOW_REGISTRATION', True)   # 開放一般會員自行註冊
 LOG_LEVEL = get_setting('LOG', 'LOG_LEVEL', 'INFO')

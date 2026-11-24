@@ -35,6 +35,14 @@ docker compose up -d --build                             # http://localhost:8080
 docker compose --profile ollama up -d                    # 選用：本地 Embedding 模型
 ```
 
+建立第一個管理員（之後也可用來重設管理員密碼）：
+
+```bash
+docker compose exec api python -m scripts.create_admin admin
+```
+
+一般會員從網站註冊（`ALLOW_REGISTRATION=false` 可關閉註冊）。
+
 - 前端 nginx 把 `/api` 轉發到 `api` 服務；API 文件：<http://localhost:8000/docs>
 - 資料庫資料存在 `./data/postgres`
 - 埠號只綁定 `127.0.0.1`；對外開放需自行加 TLS 反向代理
