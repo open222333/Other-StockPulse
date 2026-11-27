@@ -4,6 +4,8 @@
 
 > 本網站僅提供資訊整合，不構成任何投資建議。
 
+待辦與待決定事項（含與 PersonalFinanceTracker 串接）見 [TODO.md](TODO.md)。
+
 ## 專案結構
 
 ```
@@ -11,6 +13,7 @@ Other-StockPulse/
 ├── frontend/            # React + Vite + shadcn/ui（由 Template-ReactDashboard 建立）
 ├── backend/             # FastAPI + PostgreSQL/pgvector（由 Template-PythonVectorAPI 建立）
 ├── docs/                # 使用說明（webhooks.md）
+├── TODO.md              # 待辦事項
 ├── docker-compose.yml   # web（nginx）+ api + db（+ 選用 ollama）
 └── .env.default         # 環境變數範本（複製為 .env）
 ```
