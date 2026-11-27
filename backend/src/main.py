@@ -1,16 +1,18 @@
 """FastAPI 進入點：uvicorn src.main:app"""
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import Depends, FastAPI
 from sqlalchemy import select
 
 from src import settings
-from src.api import auth, documents, health, search
+from src.api import auth, documents, health, inbound, search, webhooks
 from src.api.deps import require_admin_or_api_key
 from src.db import SessionLocal, engine
 from src.embedding import build_provider
 from src.models import Embedding
+from src.webhooks.outbound import run_worker
 
 logging.basicConfig(level=settings.LOG_LEVEL, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -32,7 +34,13 @@ async def _check_model(provider) -> None:
 async def lifespan(app: FastAPI):
     app.state.provider = build_provider()
     await _check_model(app.state.provider)
+    stop = asyncio.Event()
+    worker = asyncio.create_task(run_worker(stop)) if settings.WEBHOOK_WORKER_ENABLED else None
     yield
+    stop.set()
+    if worker:
+        with suppress(asyncio.CancelledError):
+            await asyncio.wait_for(worker, timeout=settings.WEBHOOK_TIMEOUT + 5)
     await app.state.provider.aclose()
     await engine.dispose()
 
@@ -43,4 +51,7 @@ admin_deps = [Depends(require_admin_or_api_key)]
 app.include_router(auth.router, prefix='/api/v1')
 app.include_router(documents.router, prefix='/api/v1', dependencies=admin_deps)
 app.include_router(search.router, prefix='/api/v1', dependencies=admin_deps)
+app.include_router(webhooks.router, prefix='/api/v1')
+app.include_router(inbound.router, prefix='/api/v1')
+app.include_router(inbound.admin, prefix='/api/v1')
 app.include_router(health.router, prefix='/api/v1')

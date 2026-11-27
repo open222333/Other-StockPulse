@@ -10,6 +10,7 @@
 Other-StockPulse/
 ├── frontend/            # React + Vite + shadcn/ui（由 Template-ReactDashboard 建立）
 ├── backend/             # FastAPI + PostgreSQL/pgvector（由 Template-PythonVectorAPI 建立）
+├── docs/                # 使用說明（webhooks.md）
 ├── docker-compose.yml   # web（nginx）+ api + db（+ 選用 ollama）
 └── .env.default         # 環境變數範本（複製為 .env）
 ```
@@ -68,5 +69,12 @@ npm run dev                                              # /api 由 Vite 轉到 
 ```
 
 前端在後端 API 完成前可用 mock 資料開發：`frontend/.env.development` 的 `VITE_API_MOCK=true`。
+
+## Webhook
+
+- **追蹤通知**：會員設定自己的 webhook 網址，自選股有新公告、新聞事件、法人異動時推送（HMAC 簽章）
+- **外部推送**：管理員建立推送來源，讓自己的爬蟲以簽章推送資料進來
+
+使用方式、簽章驗證範例與 API 見 [docs/webhooks.md](docs/webhooks.md)。
 
 各子專案的詳細說明見 [frontend/README.md](frontend/README.md)、[backend/README.md](backend/README.md)。

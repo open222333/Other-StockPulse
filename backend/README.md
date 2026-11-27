@@ -244,6 +244,19 @@ curl -X POST localhost:8000/api/v1/documents -H 'Content-Type: application/json'
 - 第一個管理員：`python -m scripts.create_admin <帳號>`
 - 正式環境必須設定 `JWT_SECRET`
 
+## Webhook（StockPulse）
+
+| 端點 | 權限 |
+|---|---|
+| `/api/v1/me/webhooks/*` | 需登入；會員管理自己的追蹤通知 webhook |
+| `POST /api/v1/webhooks/inbound/{source_id}` | 公開，以 HMAC 簽章驗證（外部推送） |
+| `/api/v1/admin/inbound-sources/*` | 管理員；管理外部推送來源 |
+
+- 程式：`src/webhooks/`（`signing.py` 簽章、`urls.py` 網址檢查、`outbound.py` 送出與重試、`inbound.py` 資料類型）
+- 送出 worker 在 API 行程內執行（`WEBHOOK_WORKER_ENABLED`）
+- 推送測試工具：`python -m scripts.send_inbound`
+- 完整說明：[../docs/webhooks.md](../docs/webhooks.md)
+
 ## 搜尋模式
 
 | 模式 | 方式 | 適合 |

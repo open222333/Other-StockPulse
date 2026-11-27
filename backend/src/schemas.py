@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, HttpUrl
 
 
 class DocumentIn(BaseModel):
@@ -97,3 +97,94 @@ class SessionOut(BaseModel):
     token_type: str = 'bearer'
     expires_in: int
     user: UserOut
+
+
+# ── Webhook（會員推送）──
+class WebhookIn(BaseModel):
+    url: HttpUrl
+    name: str = Field(default='', max_length=100)
+    events: list[str] = Field(default_factory=list, description='訂閱的事件；空陣列 = 全部')
+
+
+class WebhookPatch(BaseModel):
+    url: HttpUrl | None = None
+    name: str | None = Field(default=None, max_length=100)
+    events: list[str] | None = None
+    is_active: bool | None = None
+
+
+class WebhookOut(BaseModel):
+    id: str
+    name: str
+    url: str
+    events: list[str]
+    is_active: bool
+    disabled_reason: str | None = None
+    secret_hint: str
+    consecutive_failures: int
+    last_success_at: datetime | None = None
+    last_failure_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class WebhookCreated(WebhookOut):
+    secret: str = Field(description='只會顯示這一次，請保存起來用來驗證簽章')
+
+
+class WebhookEventInfo(BaseModel):
+    event: str
+    description: str
+
+
+class DeliveryOut(BaseModel):
+    id: str
+    event: str
+    status: Literal['pending', 'success', 'failed']
+    attempts: int
+    response_status: int | None = None
+    error: str | None = None
+    duration_ms: int | None = None
+    next_attempt_at: datetime | None = None
+    created_at: datetime | None = None
+    delivered_at: datetime | None = None
+
+
+# ── 外部推送（inbound）──
+class InboundSourceIn(BaseModel):
+    name: str = Field(pattern=r'^[a-z0-9][a-z0-9_-]{1,99}$', description='小寫英數字、底線、減號，例如 my-crawler')
+    allowed_types: list[str] = Field(default_factory=list, description='允許的類型；空陣列 = 全部')
+
+
+class InboundSourcePatch(BaseModel):
+    allowed_types: list[str] | None = None
+    is_active: bool | None = None
+
+
+class InboundSourceOut(BaseModel):
+    id: str
+    name: str
+    endpoint: str
+    allowed_types: list[str]
+    is_active: bool
+    secret_hint: str
+    last_received_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class InboundSourceCreated(InboundSourceOut):
+    secret: str = Field(description='只會顯示這一次')
+
+
+class InboundTypeInfo(BaseModel):
+    type: str
+    description: str
+
+
+class InboundEventOut(BaseModel):
+    id: str
+    delivery_id: str
+    type: str
+    status: str
+    result: dict
+    error: str | None = None
+    received_at: datetime | None = None

@@ -49,3 +49,19 @@ HNSW_ITERATIVE_SCAN=true
 JWT_EXPIRE_MINUTES=10080
 ; 開放一般會員自行註冊（自選股、追蹤通知）
 ALLOW_REGISTRATION=true
+
+[WEBHOOK]
+; 在 API 行程內執行送出 worker（多台 API 時可只開一台；也可都開，以資料列鎖避免重複送出）
+WEBHOOK_WORKER_ENABLED=true
+WEBHOOK_POLL_SECONDS=5
+; 每次送出逾時（秒）
+WEBHOOK_TIMEOUT=10
+; 每位會員最多幾個 webhook
+WEBHOOK_MAX_PER_USER=5
+; 連續失敗幾次自動停用
+WEBHOOK_DISABLE_AFTER_FAILURES=20
+; 僅限本機開發：允許 http 與 localhost / 內網網址（正式環境務必 false，避免 SSRF）
+WEBHOOK_ALLOW_PRIVATE_URLS=false
+; 外部推送（inbound）：body 上限（bytes）、簽章時間戳容許誤差（秒）
+INBOUND_MAX_BODY_BYTES=1000000
+INBOUND_TOLERANCE_SECONDS=300

@@ -8,6 +8,7 @@ import os
 TEST_DB = os.environ.get('TEST_DATABASE_URL', '')
 os.environ['EMBEDDING_PROVIDER'] = 'hash'
 os.environ['EMBEDDING_DIM'] = '64'
+os.environ['WEBHOOK_WORKER_ENABLED'] = 'false'
 os.environ.setdefault('CHUNK_SIZE', '120')
 os.environ.setdefault('CHUNK_OVERLAP', '20')
 if TEST_DB:
@@ -50,7 +51,7 @@ async def anon(migrated):
     from src.main import app
     from src.models import User
     async with engine.begin() as conn:
-        await conn.execute(text('TRUNCATE documents, users CASCADE'))
+        await conn.execute(text('TRUNCATE documents, users, inbound_sources CASCADE'))
     async with SessionLocal() as s:
         s.add(User(username=ADMIN['username'], name='管理員', role='admin',
                    password_hash=hash_password(ADMIN['password'])))
@@ -63,7 +64,12 @@ async def anon(migrated):
 @pytest.fixture
 async def client(anon):
     """以管理員登入的 client（管理 / 匯入端點用）。"""
+    import httpx
+
+    from src.main import app
     r = await anon.post('/api/v1/auth/login', json=ADMIN)
     assert r.status_code == 200, r.text
-    anon.headers['Authorization'] = f"Bearer {r.json()['access_token']}"
-    yield anon
+    headers = {'Authorization': f"Bearer {r.json()['access_token']}"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test',
+                                 headers=headers) as c:     # 與 anon 分開，anon 仍是未登入
+        yield c
