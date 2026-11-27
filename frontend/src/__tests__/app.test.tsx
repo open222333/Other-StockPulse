@@ -6,8 +6,10 @@ import { env } from '@/config/env'
 import { renderApp } from '@/test/render'
 
 const signIn = async () => {
-  // mock 模式預填 admin / admin
-  await userEvent.click(await screen.findByRole('button', { name: '登入' }))
+  // mock API 的測試帳號（只存在 src/api/mock/db.ts，登入頁不顯示也不預填）
+  await userEvent.type(await screen.findByLabelText('帳號'), 'admin')
+  await userEvent.type(screen.getByLabelText('密碼'), 'admin')
+  await userEvent.click(screen.getByRole('button', { name: '登入' }))
 }
 
 describe('guest mode (default)', () => {
@@ -30,7 +32,7 @@ describe('guest mode (default)', () => {
   it('redirects protected pages to login and back', async () => {
     const { router } = renderApp('/settings')
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(screen.getByRole('link', { name: '先以訪客身分瀏覽' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '先以訪客身分瀏覽' })).toBeInTheDocument()
     await signIn()
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'))
     expect(await screen.findByText('個人資訊')).toBeInTheDocument()
@@ -41,7 +43,7 @@ describe('guest mode (default)', () => {
     expect(await screen.findByText(/訪客模式/, undefined, { timeout: 8000 })).toBeInTheDocument()
     expect(screen.getAllByLabelText('需登入').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: '登入' })).toHaveAttribute('href', '/login?redirect=%2Fdashboard')
-  })
+  }, 15_000) // 首頁 lazy 載入在較慢的機器上可能超過預設 5 秒
 
   it('renders the charts page for guests with a table view', async () => {
     renderApp('/charts')
@@ -83,9 +85,11 @@ describe('guest mode off', () => {
 describe('auth', () => {
   it('shows login error for wrong password', async () => {
     renderApp('/login')
-    const pw = await screen.findByLabelText('密碼')
-    await userEvent.clear(pw)
-    await userEvent.type(pw, 'wrong')
+    expect(await screen.findByLabelText('帳號')).toHaveValue('')     // 不預填帳密
+    expect(screen.getByLabelText('密碼')).toHaveValue('')
+    expect(screen.queryByText(/admin \/ admin/)).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('帳號'), 'admin')
+    await userEvent.type(screen.getByLabelText('密碼'), 'wrong')
     await userEvent.click(screen.getByRole('button', { name: '登入' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('帳號或密碼錯誤')
   })
