@@ -8,12 +8,12 @@
 - [x] 後端會員帳號與登入：JWT、角色 admin / operator / viewer、註冊、`create_admin`
 - [x] 登入頁不顯示、不預填 mock 帳密
 - [x] Webhook：會員追蹤通知（outbound）、外部推送（inbound）、`docs/webhooks.md`
+- [x] **市場範圍**（已定案）：上市（`TWSE`）+ 上櫃（`TPEX`），興櫃暫不納入；`market` 欄位保留擴充空間
+- [x] **個股頁網址**（已定案，不可再改）：`/stocks/{symbol}`（例如 `/stocks/2330`）。台股代號跨上市櫃不重複，轉市時代號不變，網址不帶市場；市場顯示在頁面上
 
 ## 待決定
 
 - [ ] **Embedding 模型**：第一次 migration 新聞向量前決定；預設 `nomic-embed-text`（768 維，偏英文），中文新聞建議 `bge-m3`（1024 維）
-- [ ] **市場範圍**：上市（`TWSE`）+ 上櫃（`TPEX`）；興櫃是否納入
-- [ ] **個股頁網址**：建議 `/stocks/{market}/{symbol}`（例如 `/stocks/TWSE/2330`）；PFT 會連結到這裡，定案後不可再改
 
 ## 資料來源與匯入
 
@@ -81,7 +81,7 @@ StockPulse 這邊要做的（上方各節已列入，這裡彙整）：
 
 - [ ] 股票主檔與每日收盤價匯入
 - [ ] 公開端點：股票主檔搜尋、批次收盤價、除權息 / 分割 / 減資行事曆
-- [ ] 個股頁網址定案（PFT 持股頁會連過來）
+- [x] 個股頁網址定案：`/stocks/{symbol}`（PFT 持股頁會連過來）
 - [ ] `docs/stockpulse-integration.md`：端點、欄位、錯誤格式、速率限制（與 PFT 的同名文件對應）
 - [ ] docker-compose 加具名網路（例如 `stockpulse`），讓 PFT 的 API 容器加入後以 `http://api:8000` 連線
 - [ ] （選用）唯讀 API key；（選用）只限自選股的個人 API token
