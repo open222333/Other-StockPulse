@@ -9,10 +9,14 @@ function ErrorLayout({ code, title, detail }: { code: string; title: string; det
       <h1 className="text-xl font-semibold">{title}</h1>
       {detail && <p className="text-muted-foreground max-w-md text-sm">{detail}</p>}
       <Button asChild variant="outline">
-        <Link to="/dashboard">回到總覽</Link>
+        <Link to="/">回到首頁</Link>
       </Button>
     </div>
   )
+}
+
+export function ForbiddenPage() {
+  return <ErrorLayout code="403" title="沒有權限" detail="此頁面僅限管理員使用。" />
 }
 
 export function NotFoundPage() {

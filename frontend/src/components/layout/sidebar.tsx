@@ -23,6 +23,7 @@ export function SidebarNav({ collapsed = false, onNavigate }: { collapsed?: bool
               const link = (
                 <NavLink
                   to={item.locked ? loginPath(item.url) : item.url}
+                  end={item.url === '/'}
                   onClick={onNavigate}
                   className={({ isActive }) =>
                     cn(

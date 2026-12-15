@@ -32,6 +32,13 @@ services:
       - .env
     environment:
       POSTGRES_HOST: db
+      # uvicorn --proxy-headers 信任的來源（nginx）；API 埠只綁 127.0.0.1，外部無法直接偽造 X-Forwarded-For
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
+    networks:
+      default:
+      stockpulse:
+        # 其他專案（例如 PFT）加入 stockpulse 網路後以 http://stockpulse-api:8000 連線
+        aliases: [stockpulse-api]
     ports:
       # 開發用；正式環境由 web（nginx）轉發 /api，可移除此對外埠
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -65,3 +72,9 @@ services:
     restart: unless-stopped
     volumes:
       - ./data/ollama:/root/.ollama
+
+networks:
+  default:
+  # 具名網路：讓其他 compose 專案（PFT）的後端容器直接呼叫 StockPulse API，不經瀏覽器、不需 CORS
+  stockpulse:
+    name: stockpulse

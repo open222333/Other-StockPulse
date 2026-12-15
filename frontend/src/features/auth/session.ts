@@ -11,8 +11,8 @@ import { hasRole, useAuth } from './store'
 export const loginPath = (redirect?: string) =>
   redirect && redirect !== '/' ? `/login?redirect=${encodeURIComponent(redirect)}` : '/login'
 
-/** 登出後的去處：訪客模式回總覽（仍可瀏覽），否則回登入頁 */
-export const afterLogoutPath = () => (env.guestMode ? '/dashboard' : '/login')
+/** 登出後的去處：訪客模式回首頁（仍可瀏覽），否則回登入頁 */
+export const afterLogoutPath = () => (env.guestMode ? '/' : '/login')
 
 export interface SessionInfo {
   user: User | null

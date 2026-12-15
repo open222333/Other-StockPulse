@@ -1,6 +1,8 @@
 # StockPulse 前端
 
 > 由 [Template-ReactDashboard](https://github.com/open222333/Template-ReactDashboard) 建立。整個專案（前端 + 後端 + 資料庫）的啟動方式見根目錄 [README](../README.md)；以下為模板原始說明。
+>
+> StockPulse 已移除模板的範例頁（總覽、圖表、專案），改為台股頁面：`pages/market.tsx`、`stocks.tsx`、`stock-detail.tsx`、`institutional.tsx`、`calendar.tsx`、`news.tsx`（新聞、重大訊息）、`register.tsx`、`admin/`；資料在 `features/market`、`features/admin`，mock 在 `api/mock`。下方提到 projects / analytics 的段落為模板原文。
 
 ```
 React 後台 Dashboard 模板

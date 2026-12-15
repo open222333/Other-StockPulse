@@ -19,4 +19,5 @@ USER appuser
 
 EXPOSE 8000
 ENTRYPOINT ["docker/entrypoint.sh"]
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers：信任 FORWARDED_ALLOW_IPS（docker-compose 設定）送來的 X-Forwarded-For，公開端點的速率限制才能取得真實 IP
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

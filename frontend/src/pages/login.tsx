@@ -15,13 +15,14 @@ import { useAuth } from '@/features/auth/store'
 import { errorMessage } from '@/lib/query'
 
 const schema = z.object({
-  username: z.string().trim().min(1, '請輸入帳號'),
+  username: z.string().trim().min(1, '請輸入帳號或 Email'),
   password: z.string().min(1, '請輸入密碼'),
 })
 
 /** 只允許站內相對路徑，避免 open redirect */
-function safeRedirect(target: string | null) {
-  return target && target.startsWith('/') && !target.startsWith('//') ? target : '/dashboard'
+// eslint-disable-next-line react-refresh/only-export-components -- 註冊頁共用
+export function safeRedirect(target: string | null) {
+  return target && target.startsWith('/') && !target.startsWith('//') ? target : '/'
 }
 
 export function LoginPage() {
@@ -63,7 +64,7 @@ export function LoginPage() {
         <CardContent>
           <form className="flex flex-col gap-4" onSubmit={form.handleSubmit((v) => mutation.mutate(v))} noValidate>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="username">帳號</Label>
+              <Label htmlFor="username">帳號或 Email</Label>
               <Input id="username" autoComplete="username" aria-invalid={!!errors.username} {...form.register('username')} />
               {errors.username && <p className="text-destructive text-xs">{errors.username.message}</p>}
             </div>
@@ -87,9 +88,18 @@ export function LoginPage() {
               {mutation.isPending && <Loader2 className="animate-spin" />}
               登入
             </Button>
+            <p className="text-muted-foreground text-center text-sm">
+              還沒有帳號？
+              <Link
+                to={sp.get('redirect') ? `/register?redirect=${encodeURIComponent(redirect)}` : '/register'}
+                className="text-foreground ml-1 underline-offset-4 hover:underline"
+              >
+                註冊
+              </Link>
+            </p>
             {env.guestMode && (
               <Button variant="ghost" asChild>
-                <Link to="/dashboard">先以訪客身分瀏覽</Link>
+                <Link to="/">先以訪客身分瀏覽</Link>
               </Button>
             )}
           </form>

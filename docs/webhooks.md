@@ -272,7 +272,40 @@ curl -X POST "http://localhost:8080/api/v1/webhooks/inbound/src_1a2b3c4d5e6f7a8b
 | `title` | | 標題 |
 | `metadata` | | 其他欄位（例如 `{"url": "...", "published_at": "..."}`） |
 
-文件的 `source` 會記為 `inbound:<來源名稱>`。新聞、公告、行情等專用類型會隨資料來源功能一起加入。
+文件的 `source` 會記為 `inbound:<來源名稱>`。
+
+**`news.upsert`**：新增一則新聞（同網址只存一次，已存在時回 `created: false`）
+
+| 欄位 | 必填 | 說明 |
+|---|---|---|
+| `url` | ✅ | 原文網址 |
+| `title` | ✅ | 標題 |
+| `published_at` | ✅ | 發布時間（ISO 8601；沒有時區時視為 UTC） |
+| `summary` | | 摘要（最多 1000 字；不要送全文） |
+| `symbols` | | 相關股票代號；不給時依標題與摘要裡的代號、簡稱辨識 |
+
+**`announcement.upsert`**：新增一則公告（同一來源同 `external_id` 只存一次）
+
+| 欄位 | 必填 | 說明 |
+|---|---|---|
+| `external_id` | ✅ | 來源端唯一編號 |
+| `title` | ✅ | 主旨 |
+| `published_at` | ✅ | 發布時間 |
+| `symbol`、`company_name`、`content`、`url` | | 股票代號、公司名稱、說明、原文網址 |
+
+**`corporate_action.upsert`**：新增或更新一筆除權息 / 分割 / 減資（股票須已在主檔；同代號 + 類型 + 日期會更新，空值不覆蓋已有值）
+
+| 欄位 | 必填 | 說明 |
+|---|---|---|
+| `symbol` | ✅ | 股票代號 |
+| `action_type` | ✅ | `dividend` / `split` / `capital_reduction` |
+| `ex_date` | ✅ | 除權息日（分割、減資填恢復買賣日） |
+| `cash_dividend` | | 每股現金股利（字串，例如 `"5.0"`） |
+| `stock_dividend_ratio` | | 配股比例 |
+| `ratio` | 分割 / 減資必填 | 每 1 股換得的新股數（分割 > 1、減資 < 1） |
+| `payment_date`、`effective_date`、`note` | | 發放日、生效日、備註 |
+
+這三種的 `source` 記為 `inbound:<來源名稱>`，透過公開端點（`/news`、`/announcements`、`/corporate-actions`）查詢。
 
 ### 管理 API
 

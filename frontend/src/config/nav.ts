@@ -1,5 +1,16 @@
 /** 側欄導覽設定：新增頁面 → 在 router.tsx 加路由、在這裡加項目 */
-import { ChartColumn, FolderKanban, LayoutDashboard, Settings, type LucideIcon } from 'lucide-react'
+import {
+  Building2,
+  CalendarDays,
+  Megaphone,
+  Newspaper,
+  Radar,
+  Settings,
+  TrendingUp,
+  Users,
+  Webhook,
+  type LucideIcon,
+} from 'lucide-react'
 
 import type { User } from '@/api/types'
 
@@ -23,18 +34,30 @@ export interface NavGroup {
 
 export const NAV: NavGroup[] = [
   {
-    label: 'Workspace',
+    label: '市場',
     items: [
-      { title: '總覽', url: '/dashboard', icon: LayoutDashboard },
-      { title: '圖表', url: '/charts', icon: ChartColumn },
-      { title: '專案', url: '/projects', icon: FolderKanban },
+      { title: '市場動態', url: '/', icon: TrendingUp },
+      { title: '股票', url: '/stocks', icon: Building2 },
+      { title: '法人籌碼', url: '/institutional', icon: Users },
+      { title: '除權息', url: '/calendar', icon: CalendarDays },
+      { title: '重大訊息', url: '/announcements', icon: Megaphone },
+      { title: '新聞', url: '/news', icon: Newspaper },
     ],
   },
   {
-    label: 'System',
+    label: '管理',
+    items: [
+      { title: '爬蟲狀態', url: '/admin/crawlers', icon: Radar, roles: ['admin'] },
+      { title: '外部推送', url: '/admin/inbound', icon: Webhook, roles: ['admin'] },
+    ],
+  },
+  {
+    label: '帳號',
     items: [{ title: '設定', url: '/settings', icon: Settings, auth: true }],
   },
 ]
+
+export const ROLE_LABELS: Record<User['role'], string> = { admin: '管理員', operator: '維運', viewer: '會員' }
 
 /** 依登入狀態與角色過濾選單；回傳的 locked = 需登入（訪客看得到但點了會去登入） */
 export function visibleNav(role: User['role'] | undefined, isGuest: boolean) {

@@ -1,17 +1,31 @@
 /**
- * Mock API：VITE_API_MOCK=true 時取代 fetch，不需後端即可開發。
+ * Mock API：VITE_API_MOCK=true 時取代 fetch，不需後端即可開發。端點與回應格式比照後端 /api/v1。
  * 新增資源：在這裡加 router.on(...)，資料放 db.ts。
  *
- * 權限模擬：publicRead=true（預設，對應訪客模式）時 GET 不需登入；其餘方法需登入，viewer 唯讀。
- * 真實後端也要照這個規則開放公開的 GET 端點，前端的訪客模式才有資料可看。
+ * 權限模擬：publicRead=true（預設，對應訪客模式）時 GET 不需登入；其餘方法需登入；/admin/* 需 admin。
  */
+import type { CrawlerJob } from '@/features/admin/api'
+import { addDays, taipeiToday } from '@/lib/format'
+
 import type { Transport } from '../client'
-import { createDb, type ProjectRecord } from './db'
+import { createDb, type MockDb } from './db'
 import { MockRouter, error, json } from './router'
 
 const TOKEN_PREFIX = 'mock-token:'
 
-export function createMockTransport({ latencyMs = 300, db = createDb(), publicRead = true } = {}): Transport {
+function page<T>(rows: T[], query: URLSearchParams, defaultSize = 20) {
+  const p = Math.max(1, Number(query.get('page') ?? 1))
+  const size = Math.min(200, Math.max(1, Number(query.get('page_size') ?? defaultSize)))
+  return json({ items: rows.slice((p - 1) * size, p * size), total: rows.length, page: p, page_size: size })
+}
+
+const pct = (change: string | null, close: string | null) => {
+  if (change === null || close === null) return null
+  const prev = Number(close) - Number(change)
+  return prev > 0 ? ((Number(change) / prev) * 100).toFixed(2) : null
+}
+
+export function createMockTransport({ latencyMs = 300, db = createDb(), publicRead = true }: { latencyMs?: number; db?: MockDb; publicRead?: boolean } = {}): Transport {
   const router = new MockRouter()
 
   const currentUser = (headers: Headers) => {
@@ -20,109 +34,200 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
     return db.users.find((u) => u.username === username)
   }
   const publicUser = ({ password: _password, ...u }: (typeof db.users)[number]) => u
+  const stockOf = (symbol: string) => db.stocks.find((s) => s.symbol === symbol.toUpperCase())
 
   // ── auth ──
   router.on('POST', '/auth/login', ({ body }) => {
     const { username, password } = (body ?? {}) as Record<string, string>
-    const user = db.users.find((u) => u.username === username && u.password === password)
+    const name = username?.trim().toLowerCase()
+    const user = db.users.find((u) => (u.username === name || u.email === name) && u.password === password)
     if (!user) return error(401, '帳號或密碼錯誤')
     return json({ access_token: TOKEN_PREFIX + user.username, user: publicUser(user) })
+  })
+  router.on('POST', '/auth/register', ({ body }) => {
+    const { username, password, email, name } = (body ?? {}) as Record<string, string | undefined>
+    if (!username || !/^[A-Za-z0-9_.-]{3,32}$/.test(username) || !password || password.length < 8) {
+      return json({ detail: [{ loc: ['body', 'username'], msg: '帳號或密碼格式不符' }] }, 422)
+    }
+    if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase() || (email && u.email === email.toLowerCase()))) {
+      return error(409, '帳號或 Email 已被使用')
+    }
+    const user = { id: `u_${++db.seq}`, username, name: name || username, email: email?.toLowerCase(), role: 'viewer' as const, password }
+    db.users.push(user)
+    return json({ access_token: TOKEN_PREFIX + user.username, user: publicUser(user) }, 201)
   })
   router.on('GET', '/auth/me', ({ headers }) => {
     const user = currentUser(headers)
     return user ? json(publicUser(user)) : error(401, '未登入或登入已過期')
   })
 
-  // ── dashboard ──
-  router.on('GET', '/stats', () => {
-    const by = (s: string) => db.projects.filter((p) => p.status === s).length
+  // ── 公開台股資料 ──
+  router.on('GET', '/market/overview', ({ query }) => {
+    const limit = Number(query.get('limit') ?? 10)
+    const latest = db.stocks.map((s) => ({ s, p: db.prices[s.symbol].at(-1)! }))
+    const tradeDate = latest[0]?.p.trade_date ?? null
+    const movers = latest
+      .filter(({ s }) => s.kind === 'stock')
+      .map(({ s, p }) => ({ symbol: s.symbol, market: s.market, name: s.short_name, close: p.close, change: p.change, change_percent: pct(p.change, p.close), volume: p.volume }))
+    const markets = (['TWSE', 'TPEX'] as const).map((m) => {
+      const rows = latest.filter(({ s }) => s.market === m).map(({ p }) => p)
+      return {
+        market: m,
+        trade_date: tradeDate,
+        up: rows.filter((p) => Number(p.change) > 0).length,
+        down: rows.filter((p) => Number(p.change) < 0).length,
+        unchanged: rows.filter((p) => Number(p.change) === 0).length,
+        turnover: String(rows.reduce((a, p) => a + Number(p.turnover ?? 0), 0)),
+      }
+    })
+    const byPct = [...movers].sort((a, b) => Number(b.change_percent) - Number(a.change_percent))
     return json({
-      total: db.projects.length,
-      active: by('active'),
-      paused: by('paused'),
-      archived: by('archived'),
-      high_priority: db.projects.filter((p) => p.priority === 'high' && p.status === 'active').length,
+      trade_date: tradeDate,
+      markets,
+      gainers: byPct.filter((m) => Number(m.change) > 0).slice(0, limit),
+      losers: byPct.reverse().filter((m) => Number(m.change) < 0).slice(0, limit),
+      most_active: [...movers].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0)).slice(0, limit),
     })
   })
-  router.on('GET', '/activity', () => json({ items: db.activity.slice(0, 8), total: db.activity.length }))
-
-  // ── analytics（圖表頁）──
-  router.on('GET', '/analytics/traffic', ({ query }) => {
-    const days = Math.min(90, Math.max(1, Number(query.get('days') ?? 30)))
-    return json({ items: db.analytics.traffic.slice(-days) })
-  })
-  router.on('GET', '/analytics/summary', () => {
-    const owners = [...new Set(db.projects.map((p) => p.owner))].sort()
-    const count = (pred: (p: ProjectRecord) => boolean) => db.projects.filter(pred).length
-    return json({
-      by_owner: owners.map((owner) => ({
-        owner,
-        active: count((p) => p.owner === owner && p.status === 'active'),
-        paused: count((p) => p.owner === owner && p.status === 'paused'),
-        archived: count((p) => p.owner === owner && p.status === 'archived'),
-      })),
-      by_priority: (['high', 'medium', 'low'] as const).map((priority) => ({ priority, count: count((p) => p.priority === priority) })),
-      effort: db.projects.map((p) => ({
-        id: p.id,
-        name: p.name,
-        priority: p.priority,
-        ...(db.analytics.effort[p.id] ?? { hours: 0, progress: 0 }),
-      })),
-      latency: db.analytics.latency,
-      radar: db.analytics.radar,
-      heatmap: db.analytics.heatmap,
-      funnel: db.analytics.funnel,
-    })
-  })
-
-  // ── projects（列表：q / status / priority / sort / order / page / page_size）──
-  router.on('GET', '/projects', ({ query }) => {
-    let rows = [...db.projects]
-    const q = query.get('q')?.toLowerCase()
-    if (q) rows = rows.filter((p) => p.name.toLowerCase().includes(q) || p.owner.toLowerCase().includes(q))
-    for (const key of ['status', 'priority'] as const) {
+  router.on('GET', '/stocks', ({ query }) => {
+    const q = (query.get('q') ?? '').trim().toLowerCase()
+    let rows = db.stocks.filter((s) => !q || s.symbol.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q) || s.short_name.toLowerCase().includes(q))
+    for (const key of ['market', 'kind'] as const) {
       const v = query.get(key)
-      if (v) rows = rows.filter((p) => v.split(',').includes(p[key]))
+      if (v) rows = rows.filter((s) => s[key] === v)
     }
-    const sort = (query.get('sort') ?? 'updated_at') as keyof ProjectRecord
+    rows = [...rows].sort((a, b) => Number(b.symbol.toLowerCase() === q) - Number(a.symbol.toLowerCase() === q) || a.symbol.localeCompare(b.symbol))
+    return page(rows, query)
+  })
+  router.on('GET', '/stocks/:symbol', ({ params }) => {
+    const s = stockOf(params.symbol)
+    return s ? json(s) : error(404, `找不到股票 ${params.symbol.toUpperCase()}`)
+  })
+  router.on('GET', '/stocks/:symbol/prices', ({ params, query }) => {
+    const s = stockOf(params.symbol)
+    if (!s) return error(404, `找不到股票 ${params.symbol.toUpperCase()}`)
+    const end = query.get('end') ?? taipeiToday()
+    const start = query.get('start') ?? addDays(end, -365)
+    return json({ symbol: s.symbol, market: s.market, items: db.prices[s.symbol].filter((p) => p.trade_date >= start && p.trade_date <= end) })
+  })
+  router.on('GET', '/prices', ({ query }) => {
+    const codes = [...new Set((query.get('symbols') ?? '').split(',').map((x) => x.trim().toUpperCase().split(':').pop()!).filter(Boolean))].sort()
+    if (!codes.length) return error(422, 'symbols 不可為空')
+    const end = query.get('end') ?? taipeiToday()
+    const start = query.get('start') ?? addDays(end, -7)
+    const found = codes.map(stockOf).filter((s) => !!s)
+    return json({
+      items: found.flatMap((s) => db.prices[s.symbol].filter((p) => p.trade_date >= start && p.trade_date <= end).map((p) => ({ ...p, symbol: s.symbol, market: s.market }))),
+      stocks: found,
+      missing: codes.filter((c) => !stockOf(c)),
+    })
+  })
+  router.on('GET', '/corporate-actions', ({ query }) => {
+    const today = taipeiToday()
+    const start = query.get('start') ?? addDays(today, -30)
+    const end = query.get('end') ?? addDays(today, 60)
+    const symbol = query.get('symbol')?.toUpperCase()
+    const type = query.get('type')
+    const rows = db.actions
+      .filter((a) => a.ex_date >= start && a.ex_date <= end && (!symbol || a.symbol === symbol) && (!type || a.action_type === type))
+      .sort((a, b) => a.ex_date.localeCompare(b.ex_date))
+    return page(rows, query, 50)
+  })
+  router.on('GET', '/institutional', ({ query }) => {
+    const symbol = query.get('symbol')?.toUpperCase()
+    const market = query.get('market')
+    const date = query.get('date')
+    const sort = (query.get('sort') ?? 'total_net') as 'total_net'
     const dir = query.get('order') === 'asc' ? 1 : -1
-    rows.sort((a, b) => String(a[sort]).localeCompare(String(b[sort])) * dir)
-    const page = Math.max(1, Number(query.get('page') ?? 1))
-    const pageSize = Math.min(100, Math.max(1, Number(query.get('page_size') ?? 10)))
-    return json({ items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, page_size: pageSize })
+    const rows = db.institutional
+      .filter((r) => (!symbol || r.symbol === symbol) && (!market || r.market === market) && (!date || r.trade_date === date))
+      .sort((a, b) => (a[sort] - b[sort]) * dir)
+    return page(rows, query, 50)
   })
-  router.on('GET', '/projects/:id', ({ params }) => {
-    const p = db.projects.find((x) => x.id === params.id)
-    return p ? json(p) : error(404, '找不到專案')
+  router.on('GET', '/announcements', ({ query }) => {
+    const symbol = query.get('symbol')?.toUpperCase()
+    const q = query.get('q') ?? ''
+    return page(db.announcements.filter((a) => (!symbol || a.symbol === symbol) && (!q || a.title.includes(q) || a.company_name.includes(q))), query)
   })
-  router.on('POST', '/projects', ({ body, headers }) => {
-    if (currentUser(headers)?.role === 'viewer') return error(403, '檢視者無法新增')
+  router.on('GET', '/news', ({ query }) => {
+    const symbol = query.get('symbol')?.toUpperCase()
+    const q = query.get('q') ?? ''
+    return page(db.news.filter((n) => (!symbol || n.symbols.includes(symbol)) && (!q || n.title.includes(q))), query)
+  })
+
+  // ── 管理後台：爬蟲 ──
+  const jobOut = (j: (typeof db.jobs)[number]): CrawlerJob => ({
+    ...j,
+    next_run_at: j.enabled ? new Date(Date.now() + 3600_000).toISOString() : null,
+    last_run: db.runs.filter((r) => r.job === j.name).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)))[0] ?? null,
+  })
+  router.on('GET', '/admin/crawlers', () => json(db.jobs.map(jobOut)))
+  router.on('GET', '/admin/crawlers/runs', ({ query }) => {
+    const job = query.get('job')
+    const status = query.get('status')
+    const rows = db.runs
+      .filter((r) => (!job || r.job === job) && (!status || r.status === status))
+      .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)))
+    return page(rows, query)
+  })
+  router.on('PATCH', '/admin/crawlers/:name', ({ params, body }) => {
+    const j = db.jobs.find((x) => x.name === params.name)
+    if (!j) return error(404, `找不到工作 ${params.name}`)
+    const patch = (body ?? {}) as Partial<CrawlerJob>
+    if (patch.schedule !== undefined && patch.schedule.trim().split(/\s+/).length !== 5) return error(422, '排程格式錯誤：cron 需為 5 欄')
+    Object.assign(j, patch)
+    return json(jobOut(j))
+  })
+  router.on('POST', '/admin/crawlers/:name/run', ({ params }) => {
+    const j = db.jobs.find((x) => x.name === params.name)
+    if (!j) return error(404, `找不到工作 ${params.name}`)
     const now = new Date().toISOString()
-    const p = { ...(body as ProjectRecord), id: `prj_${String(++db.seq).padStart(4, '0')}`, created_at: now, updated_at: now }
-    if (db.projects.some((x) => x.name === p.name)) return json({ detail: [{ loc: ['body', 'name'], msg: '名稱已存在' }] }, 422)
-    db.projects.unshift(p)
-    db.activity.unshift({ id: `act_${Date.now()}`, actor: currentUser(headers)?.name ?? '?', action: '建立了', target: p.name, at: now })
-    return json(p, 201)
+    const skipped = j.name === 'news' && !j.config.feeds?.length
+    const run = {
+      id: `run_${++db.seq}`,
+      job: j.name,
+      status: skipped ? ('skipped' as const) : ('success' as const),
+      trigger: 'manual' as const,
+      rows: skipped ? 0 : 42,
+      message: skipped ? '未設定新聞來源' : '（mock）執行完成',
+      started_at: now,
+      finished_at: now,
+    }
+    db.runs.push(run)
+    return json(run, 202)
   })
-  router.on('PATCH', '/projects/:id', ({ params, body, headers }) => {
-    if (currentUser(headers)?.role === 'viewer') return error(403, '檢視者無法修改')
-    const i = db.projects.findIndex((x) => x.id === params.id)
-    if (i < 0) return error(404, '找不到專案')
-    db.projects[i] = { ...db.projects[i], ...(body as Partial<ProjectRecord>), updated_at: new Date().toISOString() }
-    return json(db.projects[i])
+
+  // ── 管理後台：外部推送來源 ──
+  const sourceOut = ({ secret, ...s }: (typeof db.sources)[number]) => ({ ...s, secret_hint: `${secret.slice(0, 10)}…` })
+  const newSecret = () => `whsec_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
+  router.on('GET', '/admin/inbound-sources/types', () => json(db.inboundTypes))
+  router.on('GET', '/admin/inbound-sources', () => json(db.sources.map(sourceOut)))
+  router.on('POST', '/admin/inbound-sources', ({ body }) => {
+    const { name, allowed_types = [] } = (body ?? {}) as { name: string; allowed_types?: string[] }
+    if (!/^[a-z0-9][a-z0-9_-]{1,99}$/.test(name ?? '')) return error(422, '名稱格式不符')
+    if (db.sources.some((s) => s.name === name)) return error(409, '名稱已存在')
+    const id = `src_${++db.seq}`
+    const s = { id, name, endpoint: `/api/v1/webhooks/inbound/${id}`, allowed_types, is_active: true, secret: newSecret(), secret_hint: '', last_received_at: null, created_at: new Date().toISOString() }
+    db.sources.push(s)
+    return json({ ...sourceOut(s), secret: s.secret }, 201)
   })
-  router.on('DELETE', '/projects/:id', ({ params, headers }) => {
-    if (currentUser(headers)?.role === 'viewer') return error(403, '檢視者無法刪除')
-    db.projects = db.projects.filter((x) => x.id !== params.id)
+  router.on('PATCH', '/admin/inbound-sources/:id', ({ params, body }) => {
+    const s = db.sources.find((x) => x.id === params.id)
+    if (!s) return error(404, '找不到推送來源')
+    Object.assign(s, body)
+    return json(sourceOut(s))
+  })
+  router.on('DELETE', '/admin/inbound-sources/:id', ({ params }) => {
+    db.sources = db.sources.filter((x) => x.id !== params.id)
     return undefined
   })
-  router.on('POST', '/projects/bulk-delete', ({ body, headers }) => {
-    if (currentUser(headers)?.role === 'viewer') return error(403, '檢視者無法刪除')
-    const ids = new Set(((body ?? {}) as { ids?: string[] }).ids ?? [])
-    const before = db.projects.length
-    db.projects = db.projects.filter((x) => !ids.has(x.id))
-    return json({ deleted: before - db.projects.length })
+  router.on('POST', '/admin/inbound-sources/:id/rotate-secret', ({ params }) => {
+    const s = db.sources.find((x) => x.id === params.id)
+    if (!s) return error(404, '找不到推送來源')
+    s.secret = newSecret()
+    return json({ ...sourceOut(s), secret: s.secret })
   })
+  router.on('GET', '/admin/inbound-sources/:id/events', ({ params }) => json(db.events[params.id] ?? []))
 
   return async (input, init) => {
     const url = new URL(input, 'http://mock.local')
@@ -134,15 +239,17 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
       const t = setTimeout(resolve, latencyMs)
       init.signal?.addEventListener('abort', () => (clearTimeout(t), reject(init.signal!.reason)))
     })
-    // 登入端點、公開的 GET 以外都需登入（/auth/me 由 handler 自行回 401）
     const method = (init.method ?? 'GET').toUpperCase()
-    const isPublic = path.startsWith('/auth/') || (publicRead && method === 'GET')
-    if (!isPublic && !currentUser(headers)) {
-      return new Response(JSON.stringify({ detail: '未登入或登入已過期' }), {
-        status: 401,
-        headers: { 'content-type': 'application/json' },
-      })
+    const respond = (status: number, detail: string) =>
+      new Response(JSON.stringify({ detail }), { status, headers: { 'content-type': 'application/json' } })
+    const user = currentUser(headers)
+    // 管理端點：需 admin；登入端點、公開的 GET 以外都需登入（/auth/me 由 handler 自行回 401）
+    if (path.startsWith('/admin/')) {
+      if (!user) return respond(401, '未登入或登入已過期')
+      if (user.role !== 'admin') return respond(403, '沒有權限')
     }
+    const isPublic = path.startsWith('/auth/') || (publicRead && method === 'GET')
+    if (!isPublic && !user) return respond(401, '未登入或登入已過期')
     const res = await router.handle(method, path, url.searchParams, body, headers)
     const status = res?.status ?? 200
     return new Response(status === 204 || res?.body === undefined ? null : JSON.stringify(res.body), {

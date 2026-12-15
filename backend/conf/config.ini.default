@@ -65,3 +65,25 @@ WEBHOOK_ALLOW_PRIVATE_URLS=false
 ; 外部推送（inbound）：body 上限（bytes）、簽章時間戳容許誤差（秒）
 INBOUND_MAX_BODY_BYTES=1000000
 INBOUND_TOLERANCE_SECONDS=300
+
+[CRAWLER]
+; API 行程內執行排程（多台 API 都開也不會重複執行，以資料庫鎖確保同一工作同時只跑一個）
+SCHEDULER_ENABLED=true
+; 送給資料來源的 User-Agent
+CRAWLER_USER_AGENT=StockPulse/0.1 (+https://github.com/open222333/Other-StockPulse)
+; 同一主機兩次請求的最短間隔（秒）
+CRAWLER_MIN_INTERVAL_SECONDS=2
+; 失敗重試次數與退避（第 n 次重試等 BACKOFF×2^(n-1) 秒）
+CRAWLER_MAX_RETRIES=3
+CRAWLER_BACKOFF_SECONDS=5
+CRAWLER_TIMEOUT=30
+; 遵守 robots.txt
+CRAWLER_RESPECT_ROBOTS=true
+; 執行紀錄保留天數；0 = 不刪
+CRAWLER_RUN_RETENTION_DAYS=90
+
+[PUBLIC]
+; 公開端點每個 IP 每分鐘請求上限；0 = 不限制（帶正確 X-API-Key 不受限制）
+PUBLIC_RATE_LIMIT_PER_MINUTE=120
+; 公開端點回應的 Cache-Control max-age（秒）
+PUBLIC_CACHE_SECONDS=60

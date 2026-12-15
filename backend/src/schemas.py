@@ -188,3 +188,175 @@ class InboundEventOut(BaseModel):
     result: dict
     error: str | None = None
     received_at: datetime | None = None
+
+
+# ── 台股資料（公開端點）──
+# 價格、金額、比例為 Decimal，JSON 輸出為字串（例如 "612.0000"）；日期為台北時間交易日 YYYY-MM-DD
+from datetime import date  # noqa: E402
+from decimal import Decimal  # noqa: E402
+from typing import Annotated, Generic, TypeVar  # noqa: E402
+
+from pydantic import PlainSerializer  # noqa: E402
+
+T = TypeVar('T')
+# Decimal 一律輸出為定點字串（不用科學記號，例如 "15300000000" 而非 "1.53E+10"）
+Num = Annotated[Decimal, PlainSerializer(lambda d: format(d, 'f'), return_type=str, when_used='json')]
+Market = Literal['TWSE', 'TPEX']
+
+
+class Page(BaseModel, Generic[T]):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
+
+
+class StockOut(BaseModel):
+    symbol: str
+    market: Market
+    name: str
+    short_name: str
+    kind: Literal['stock', 'etf']
+    industry: str | None = None
+    listed_date: date | None = None
+    is_active: bool
+
+
+class PriceOut(BaseModel):
+    trade_date: date
+    open: Num | None = None
+    high: Num | None = None
+    low: Num | None = None
+    close: Num | None = None
+    change: Num | None = None
+    volume: int | None = Field(None, description='成交股數')
+    turnover: Num | None = Field(None, description='成交金額（元）')
+    transactions: int | None = None
+
+
+class StockPricesOut(BaseModel):
+    symbol: str
+    market: Market
+    items: list[PriceOut]
+
+
+class BatchPriceOut(PriceOut):
+    market: Market = Field(description='該交易日所屬市場')
+    symbol: str
+
+
+class BatchPricesOut(BaseModel):
+    items: list[BatchPriceOut]
+    stocks: list[StockOut] = Field(description='查詢到的股票（market 為目前所屬市場，轉上市櫃時會與查詢時不同）')
+    missing: list[str] = Field(description='查無的代號')
+
+
+class CorporateActionOut(BaseModel):
+    id: str
+    symbol: str
+    market: Market
+    name: str = ''
+    action_type: Literal['dividend', 'split', 'capital_reduction']
+    ex_date: date
+    cash_dividend: Num | None = Field(None, description='每股現金股利（元）')
+    stock_dividend_ratio: Num | None = Field(None, description='配股比例（依來源公告）')
+    ratio: Num | None = Field(None, description='分割 / 減資：每 1 股換得的新股數')
+    payment_date: date | None = None
+    effective_date: date | None = None
+    source: str
+    note: str = ''
+
+
+class InstitutionalOut(BaseModel):
+    symbol: str
+    market: Market
+    name: str = ''
+    trade_date: date
+    foreign_net: int = Field(description='外資（含外資自營商）買賣超股數')
+    trust_net: int = Field(description='投信買賣超股數')
+    dealer_net: int = Field(description='自營商買賣超股數')
+    total_net: int = Field(description='三大法人合計買賣超股數')
+
+
+class AnnouncementOut(BaseModel):
+    id: str
+    source: str
+    symbol: str | None = None
+    company_name: str
+    title: str
+    content: str
+    clause: str
+    fact_date: date | None = None
+    url: str | None = None
+    published_at: datetime
+
+
+class NewsOut(BaseModel):
+    id: str
+    source: str
+    url: str
+    title: str
+    summary: str
+    symbols: list[str]
+    published_at: datetime
+
+
+class MoverOut(BaseModel):
+    symbol: str
+    market: Market
+    name: str
+    close: Num | None = None
+    change: Num | None = None
+    change_percent: Num | None = Field(None, description='漲跌幅（%），小數 2 位')
+    volume: int | None = None
+
+
+class MarketStatOut(BaseModel):
+    market: Market
+    trade_date: date | None = None
+    up: int
+    down: int
+    unchanged: int
+    turnover: Num = Field(description='成交金額合計（元）')
+
+
+class MarketOverviewOut(BaseModel):
+    trade_date: date | None = None
+    markets: list[MarketStatOut]
+    gainers: list[MoverOut]
+    losers: list[MoverOut]
+    most_active: list[MoverOut]
+
+
+# ── 爬蟲（管理後台）──
+class CrawlerRunOut(BaseModel):
+    id: str
+    job: str
+    status: Literal['running', 'success', 'failed', 'skipped']
+    trigger: Literal['schedule', 'manual']
+    rows: int
+    message: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class CrawlerJobOut(BaseModel):
+    name: str
+    title: str
+    description: str
+    enabled: bool
+    schedule: str
+    config: dict
+    next_run_at: datetime | None = None
+    last_run: CrawlerRunOut | None = None
+
+
+class NewsFeedIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    url: HttpUrl
+
+
+class CrawlerJobPatch(BaseModel):
+    enabled: bool | None = None
+    schedule: str | None = Field(default=None, max_length=100, description='cron（台北時間），例如 "40 14 * * 1-5"')
+    config: dict | None = Field(default=None, description='整個取代；新聞為 {"feeds": [{"name", "url"}]}')

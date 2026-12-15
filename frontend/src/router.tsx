@@ -1,23 +1,26 @@
 /**
  * 路由：handle.crumb 會顯示在頂欄麵包屑。新增頁面時同步更新 config/nav.ts。
  *
- * 登入規則（訪客模式 VITE_GUEST_MODE=true 時）：
- * - <RequireAuth allowGuest /> 底下 = 公開頁，未登入可瀏覽（寫入操作在頁面內以 useSession().canEdit 控制）
- * - <RequireAuth />            底下 = 需登入，未登入導向登入頁
- * 關閉訪客模式時兩者都需要登入。
+ * 三區：
+ * - <RequireAuth allowGuest />       公開頁，未登入可瀏覽（訪客模式 VITE_GUEST_MODE=true 時）
+ * - <RequireAuth />                  需登入，未登入導向登入頁
+ * - <RequireRole roles={['admin']} /> 管理員；未登入導向登入頁，一般會員顯示 403（後端也會擋）
  *
- * 頁面以 lazy 載入（各自拆成獨立 chunk，例如圖表頁的 recharts 只在進入時下載）。
+ * 個股頁網址 /stocks/{symbol} 已定案（PFT 會連過來），不可再改。
+ * 頁面以 lazy 載入（各自拆成獨立 chunk）。
  */
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 
 import { AppLayout } from '@/components/layout/app-layout'
 import { PageLoader } from '@/components/common/states'
-import { RequireAuth } from '@/features/auth/guard'
+import { RequireAuth, RequireRole } from '@/features/auth/guard'
 import { NotFoundPage, RouteErrorPage } from '@/pages/errors'
 import { LoginPage } from '@/pages/login'
+import { RegisterPage } from '@/pages/register'
 
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
   {
     path: '/',
     element: <AppLayout />,
@@ -27,21 +30,44 @@ export const routes: RouteObject[] = [
       {
         element: <RequireAuth allowGuest />,
         children: [
-          { index: true, element: <Navigate to="/dashboard" replace /> },
           {
-            path: 'dashboard',
-            lazy: () => import('@/pages/dashboard').then((m) => ({ Component: m.DashboardPage })),
-            handle: { crumb: '總覽' },
+            index: true,
+            lazy: () => import('@/pages/market').then((m) => ({ Component: m.MarketPage })),
+            handle: { crumb: '市場動態' },
+          },
+          // 舊網址相容
+          { path: 'dashboard', element: <Navigate to="/" replace /> },
+          {
+            path: 'stocks',
+            handle: { crumb: '股票' },
+            children: [
+              { index: true, lazy: () => import('@/pages/stocks').then((m) => ({ Component: m.StocksPage })) },
+              {
+                path: ':symbol',
+                lazy: () => import('@/pages/stock-detail').then((m) => ({ Component: m.StockDetailPage })),
+                handle: { crumb: '個股' },
+              },
+            ],
           },
           {
-            path: 'charts',
-            lazy: () => import('@/pages/charts').then((m) => ({ Component: m.ChartsPage })),
-            handle: { crumb: '圖表' },
+            path: 'institutional',
+            lazy: () => import('@/pages/institutional').then((m) => ({ Component: m.InstitutionalPage })),
+            handle: { crumb: '法人籌碼' },
           },
           {
-            path: 'projects',
-            lazy: () => import('@/pages/projects').then((m) => ({ Component: m.ProjectsPage })),
-            handle: { crumb: '專案' },
+            path: 'calendar',
+            lazy: () => import('@/pages/calendar').then((m) => ({ Component: m.CalendarPage })),
+            handle: { crumb: '除權息' },
+          },
+          {
+            path: 'announcements',
+            lazy: () => import('@/pages/news').then((m) => ({ Component: m.AnnouncementsPage })),
+            handle: { crumb: '重大訊息' },
+          },
+          {
+            path: 'news',
+            lazy: () => import('@/pages/news').then((m) => ({ Component: m.NewsPage })),
+            handle: { crumb: '新聞' },
           },
           { path: '*', element: <NotFoundPage />, handle: { crumb: '找不到頁面' } },
         ],
@@ -53,6 +79,24 @@ export const routes: RouteObject[] = [
             path: 'settings',
             lazy: () => import('@/pages/settings').then((m) => ({ Component: m.SettingsPage })),
             handle: { crumb: '設定' },
+          },
+        ],
+      },
+      {
+        path: 'admin',
+        element: <RequireRole roles={['admin']} />,
+        handle: { crumb: '管理' },
+        children: [
+          { index: true, element: <Navigate to="/admin/crawlers" replace /> },
+          {
+            path: 'crawlers',
+            lazy: () => import('@/pages/admin/crawlers').then((m) => ({ Component: m.CrawlersPage })),
+            handle: { crumb: '爬蟲狀態' },
+          },
+          {
+            path: 'inbound',
+            lazy: () => import('@/pages/admin/inbound').then((m) => ({ Component: m.InboundPage })),
+            handle: { crumb: '外部推送' },
           },
         ],
       },

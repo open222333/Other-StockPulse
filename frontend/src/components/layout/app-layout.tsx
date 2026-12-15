@@ -8,6 +8,8 @@ import { loginPath } from '@/features/auth/session'
 import { useAuth } from '@/features/auth/store'
 import { useHotkeys } from '@/hooks/use-hotkeys'
 
+import { SiteFooter } from '@/components/common/disclaimer'
+
 import { CommandMenu } from './command-menu'
 import { Sidebar } from './sidebar'
 import { Topbar } from './topbar'
@@ -41,6 +43,7 @@ export function AppLayout() {
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-6">
             <Outlet />
+            <SiteFooter className="mt-4" />
           </div>
         </main>
       </div>

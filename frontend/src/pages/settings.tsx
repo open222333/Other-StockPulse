@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { env } from '@/config/env'
+import { ROLE_LABELS } from '@/config/nav'
 import { useAuth } from '@/features/auth/store'
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
@@ -33,7 +34,7 @@ export function SettingsPage() {
             <Row label="名稱" value={user?.name} />
             <Row label="帳號" value={user?.username} />
             <Row label="Email" value={user?.email ?? '—'} />
-            <Row label="角色" value={<Badge variant="secondary">{user?.role}</Badge>} />
+            <Row label="角色" value={<Badge variant="secondary">{user ? ROLE_LABELS[user.role] : '—'}</Badge>} />
           </CardContent>
         </Card>
         <Card>

@@ -7,10 +7,12 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import select
 
 from src import settings
-from src.api import auth, documents, health, inbound, search, webhooks
+from src.api import auth, crawlers, documents, health, inbound, market, search, webhooks
 from src.api.deps import require_admin_or_api_key
 from src.db import SessionLocal, engine
 from src.embedding import build_provider
+from src.market.fetcher import Fetcher
+from src.market.scheduler import CrawlerScheduler
 from src.models import Embedding
 from src.webhooks.outbound import run_worker
 
@@ -34,13 +36,28 @@ async def _check_model(provider) -> None:
 async def lifespan(app: FastAPI):
     app.state.provider = build_provider()
     await _check_model(app.state.provider)
+    app.state.fetcher = Fetcher()
+    app.state.crawler_tasks = set()
+    app.state.scheduler = None
+    if settings.SCHEDULER_ENABLED:
+        try:
+            scheduler = CrawlerScheduler(app.state.fetcher)
+            await scheduler.start()
+            app.state.scheduler = scheduler
+        except Exception:  # noqa: BLE001 - DB 尚未 migrate 時不擋啟動，由 /health 與日誌回報
+            logger.exception('爬蟲排程啟動失敗')
     stop = asyncio.Event()
     worker = asyncio.create_task(run_worker(stop)) if settings.WEBHOOK_WORKER_ENABLED else None
     yield
     stop.set()
+    if app.state.scheduler:
+        app.state.scheduler.shutdown()
+    for task in list(app.state.crawler_tasks):
+        task.cancel()
     if worker:
         with suppress(asyncio.CancelledError):
             await asyncio.wait_for(worker, timeout=settings.WEBHOOK_TIMEOUT + 5)
+    await app.state.fetcher.aclose()
     await app.state.provider.aclose()
     await engine.dispose()
 
@@ -55,3 +72,5 @@ app.include_router(webhooks.router, prefix='/api/v1')
 app.include_router(inbound.router, prefix='/api/v1')
 app.include_router(inbound.admin, prefix='/api/v1')
 app.include_router(health.router, prefix='/api/v1')
+app.include_router(market.router, prefix='/api/v1')
+app.include_router(crawlers.router, prefix='/api/v1')

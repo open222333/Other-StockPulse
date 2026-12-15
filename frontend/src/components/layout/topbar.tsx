@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { ROLE_LABELS } from '@/config/nav'
 import { loginPath, useLogout, useSession } from '@/features/auth/session'
 
 import { Brand, SidebarNav } from './sidebar'
@@ -115,7 +116,7 @@ export function Topbar({ onOpenCommand }: { onOpenCommand: () => void }) {
               <DropdownMenuLabel className="text-foreground">
                 <div className="font-medium">{user?.name}</div>
                 <div className="text-muted-foreground text-xs font-normal">
-                  {user?.username} · {user?.role}
+                  {user?.username} · {user ? ROLE_LABELS[user.role] : ''}
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />

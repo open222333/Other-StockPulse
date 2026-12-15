@@ -5,28 +5,53 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { env } from '@/config/env'
 import { renderApp } from '@/test/render'
 
-const signIn = async () => {
+const signIn = async (username = 'admin', password = 'admin') => {
   // mock API 的測試帳號（只存在 src/api/mock/db.ts，登入頁不顯示也不預填）
-  await userEvent.type(await screen.findByLabelText('帳號'), 'admin')
-  await userEvent.type(screen.getByLabelText('密碼'), 'admin')
+  await userEvent.type(await screen.findByLabelText('帳號或 Email'), username)
+  await userEvent.type(screen.getByLabelText('密碼'), password)
   await userEvent.click(screen.getByRole('button', { name: '登入' }))
 }
 
-describe('guest mode (default)', () => {
-  it('lets guests browse projects read-only, then sign in to edit', async () => {
-    const { router } = renderApp('/projects?status=archived')
-    const table = await screen.findByRole('table')
-    await waitFor(() => expect(within(table).getAllByText('已封存').length).toBeGreaterThan(0))
-    expect(router.state.location.pathname).toBe('/projects')
-    expect(screen.queryByRole('button', { name: /^新增專案$/ })).not.toBeInTheDocument()
-    expect(within(table).queryAllByRole('checkbox')).toHaveLength(0) // 無批次勾選
+describe('public pages (guest mode)', () => {
+  it('shows market overview with disclaimer, lock on login-only items, no admin nav', async () => {
+    renderApp('/')
+    expect(await screen.findByRole('heading', { name: '市場動態' }, { timeout: 8000 })).toBeInTheDocument()
+    expect(await screen.findByText('漲幅排行')).toBeInTheDocument()
+    expect(screen.getByText(/不構成任何投資建議/)).toBeInTheDocument()
+    expect(screen.getAllByLabelText('需登入').length).toBeGreaterThan(0)
+    expect(screen.queryByText('爬蟲狀態')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '登入' })).toHaveAttribute('href', '/login')
+  }, 15_000)
 
-    await userEvent.click(screen.getByRole('button', { name: /登入以新增專案/ }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    await signIn()
-    // 登入後回到原頁並開啟新增表單
-    await waitFor(() => expect(router.state.location.pathname).toBe('/projects'))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  it('opens a stock page at /stocks/{symbol}', async () => {
+    renderApp('/stocks/2330')
+    expect(await screen.findByRole('heading', { name: '2330 台積電' }, { timeout: 8000 })).toBeInTheDocument()
+    expect(screen.getByText(/上市 · 半導體業/)).toBeInTheDocument()
+    expect(await screen.findByText('收盤價走勢')).toBeInTheDocument()
+    expect(await screen.findByText('本公司董事會決議股利分派')).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toBe('2330 台積電｜StockPulse'))
+  }, 15_000)
+
+  it('shows not found for unknown stock', async () => {
+    renderApp('/stocks/9999')
+    expect(await screen.findByText('找不到股票 9999', undefined, { timeout: 8000 })).toBeInTheDocument()
+  })
+
+  it('searches the stock list and navigates on row click', async () => {
+    const { router } = renderApp('/stocks')
+    const table = await screen.findByRole('table', undefined, { timeout: 8000 })
+    await waitFor(() => expect(within(table).getByText('台積電')).toBeInTheDocument())
+    await userEvent.type(screen.getByLabelText('搜尋股票'), '環球')
+    await waitFor(() => expect(router.state.location.search).toBe('?q=%E7%92%B0%E7%90%83'))
+    await waitFor(() => expect(within(table).queryByText('台積電')).not.toBeInTheDocument())
+    await userEvent.click(within(table).getByText('環球晶'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/stocks/6488'))
+  })
+
+  it('lists institutional trades sorted by total', async () => {
+    renderApp('/institutional')
+    const table = await screen.findByRole('table', undefined, { timeout: 8000 })
+    await waitFor(() => expect(within(table).getAllByRole('row').length).toBe(10)) // 表頭 + 9 檔
   })
 
   it('redirects protected pages to login and back', async () => {
@@ -36,26 +61,58 @@ describe('guest mode (default)', () => {
     await signIn()
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'))
     expect(await screen.findByText('個人資訊')).toBeInTheDocument()
+    expect(screen.getAllByText('管理員').length).toBeGreaterThan(0)
+  })
+})
+
+describe('admin area', () => {
+  it('sends guests to login, then shows crawler status to admins', async () => {
+    const { router } = renderApp('/admin/crawlers')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    await signIn()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/crawlers'))
+    expect((await screen.findAllByText('每日收盤價', undefined, { timeout: 8000 })).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/HTTP 503/).length).toBeGreaterThan(0)
+  }, 15_000)
+
+  it('blocks non-admin members with 403', async () => {
+    renderApp('/login?redirect=%2Fadmin%2Finbound')
+    await signIn('viewer', 'viewer')
+    expect(await screen.findByText('沒有權限')).toBeInTheDocument()
+    expect(screen.queryByText('外部推送', { selector: 'a span' })).not.toBeInTheDocument()
   })
 
-  it('shows a lock on login-only nav items and a login button in the top bar', async () => {
-    renderApp('/dashboard')
-    expect(await screen.findByText(/訪客模式/, undefined, { timeout: 8000 })).toBeInTheDocument()
-    expect(screen.getAllByLabelText('需登入').length).toBeGreaterThan(0)
-    expect(screen.getByRole('link', { name: '登入' })).toHaveAttribute('href', '/login?redirect=%2Fdashboard')
-  }, 15_000) // 首頁 lazy 載入在較慢的機器上可能超過預設 5 秒
+  it('creates an inbound source and shows the secret once', async () => {
+    renderApp('/login?redirect=%2Fadmin%2Finbound')
+    await signIn()
+    await userEvent.click(await screen.findByRole('button', { name: /新增來源/ }, { timeout: 8000 }))
+    await userEvent.type(screen.getByLabelText('名稱'), 'my-crawler')
+    await userEvent.click(screen.getByRole('button', { name: '建立' }))
+    expect((await screen.findByTestId('secret')).textContent).toMatch(/^whsec_/)
+    await userEvent.click(screen.getByRole('button', { name: '我已保存' }))
+    expect(await screen.findByText('my-crawler')).toBeInTheDocument()
+    expect(screen.queryByTestId('secret')).not.toBeInTheDocument()
+  }, 15_000)
+})
 
-  it('renders the charts page for guests with a table view', async () => {
-    renderApp('/charts')
-    expect(await screen.findByText('流量趨勢')).toBeInTheDocument()
-    for (const title of ['負責人專案狀態', '優先度分佈', '服務 P95 延遲', '版本品質指標', '工時與進度', '轉換漏斗', '活動熱力圖']) {
-      expect(screen.getByText(title)).toBeInTheDocument()
-    }
-    const [toTable] = await screen.findAllByRole('button', { name: '表格檢視' })
-    await userEvent.click(toTable)
-    const table = await screen.findByRole('table')
-    expect(within(table).getByText('瀏覽次數')).toBeInTheDocument()
-    expect(within(table).getAllByRole('row').length).toBe(31) // 表頭 + 30 天
+describe('register', () => {
+  it('validates and registers a new member', async () => {
+    const { router } = renderApp('/register')
+    await userEvent.type(await screen.findByLabelText('帳號'), 'ab')
+    await userEvent.type(screen.getByLabelText('密碼'), 'short')
+    await userEvent.type(screen.getByLabelText('確認密碼'), 'other')
+    await userEvent.click(screen.getByRole('button', { name: '註冊' }))
+    expect(await screen.findByText('3–32 字元：英數字、底線、點、減號')).toBeInTheDocument()
+    expect(screen.getByText('至少 8 個字元')).toBeInTheDocument()
+
+    await userEvent.clear(screen.getByLabelText('帳號'))
+    await userEvent.type(screen.getByLabelText('帳號'), 'newbie')
+    await userEvent.clear(screen.getByLabelText('密碼'))
+    await userEvent.type(screen.getByLabelText('密碼'), 'password-123')
+    await userEvent.clear(screen.getByLabelText('確認密碼'))
+    await userEvent.type(screen.getByLabelText('確認密碼'), 'password-123')
+    await userEvent.click(screen.getByRole('button', { name: '註冊' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 })
 
@@ -64,31 +121,28 @@ describe('guest mode off', () => {
     env.guestMode = true
   })
 
-  it('redirects to login, signs in, and shows the projects table', async () => {
+  it('redirects to login, signs in, and returns', async () => {
     env.guestMode = false
-    const { router } = renderApp('/projects?status=archived')
+    const { router } = renderApp('/stocks?market=TPEX')
     expect(await screen.findByRole('button', { name: '登入' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
     expect(screen.queryByRole('link', { name: '先以訪客身分瀏覽' })).not.toBeInTheDocument()
-
     await signIn()
-    await waitFor(() => expect(router.state.location.pathname).toBe('/projects'))
-    expect(router.state.location.search).toBe('?status=archived')
-
+    await waitFor(() => expect(router.state.location.pathname).toBe('/stocks'))
+    expect(router.state.location.search).toBe('?market=TPEX')
     const table = await screen.findByRole('table')
-    await waitFor(() => expect(within(table).getAllByText('已封存').length).toBeGreaterThan(0))
-    expect(within(table).queryByText('進行中')).not.toBeInTheDocument()
-    expect(screen.getByText(/共 \d+ 筆/)).toBeInTheDocument()
+    await waitFor(() => expect(within(table).getByText('環球晶')).toBeInTheDocument())
+    expect(within(table).queryByText('台積電')).not.toBeInTheDocument()
   })
 })
 
 describe('auth', () => {
   it('shows login error for wrong password', async () => {
     renderApp('/login')
-    expect(await screen.findByLabelText('帳號')).toHaveValue('')     // 不預填帳密
+    expect(await screen.findByLabelText('帳號或 Email')).toHaveValue('') // 不預填帳密
     expect(screen.getByLabelText('密碼')).toHaveValue('')
     expect(screen.queryByText(/admin \/ admin/)).not.toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('帳號'), 'admin')
+    await userEvent.type(screen.getByLabelText('帳號或 Email'), 'admin')
     await userEvent.type(screen.getByLabelText('密碼'), 'wrong')
     await userEvent.click(screen.getByRole('button', { name: '登入' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('帳號或密碼錯誤')

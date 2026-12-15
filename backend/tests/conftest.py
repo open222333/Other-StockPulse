@@ -9,6 +9,8 @@ TEST_DB = os.environ.get('TEST_DATABASE_URL', '')
 os.environ['EMBEDDING_PROVIDER'] = 'hash'
 os.environ['EMBEDDING_DIM'] = '64'
 os.environ['WEBHOOK_WORKER_ENABLED'] = 'false'
+os.environ['SCHEDULER_ENABLED'] = 'false'
+os.environ['CRAWLER_RESPECT_ROBOTS'] = 'false'
 os.environ.setdefault('CHUNK_SIZE', '120')
 os.environ.setdefault('CHUNK_OVERLAP', '20')
 if TEST_DB:
@@ -51,12 +53,19 @@ async def anon(migrated):
     from src.main import app
     from src.models import User
     async with engine.begin() as conn:
-        await conn.execute(text('TRUNCATE documents, users, inbound_sources CASCADE'))
+        await conn.execute(text('TRUNCATE documents, users, inbound_sources, stocks, announcements, news_items, '
+                                'crawler_jobs, crawler_runs CASCADE'))
     async with SessionLocal() as s:
         s.add(User(username=ADMIN['username'], name='管理員', role='admin',
                    password_hash=hash_password(ADMIN['password'])))
         await s.commit()
     app.state.provider = build_provider()
+    from src.api import public
+    from tests.fakes import FakeFetcher
+    public.reset()
+    app.state.fetcher = FakeFetcher()
+    app.state.crawler_tasks = set()
+    app.state.scheduler = None
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as c:
         yield c
 

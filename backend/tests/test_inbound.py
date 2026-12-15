@@ -39,7 +39,8 @@ async def test_admin_only(anon, client):
     assert (await client.post('/api/v1/admin/inbound-sources',
                               json={'name': 'x2', 'allowed_types': ['nope']})).status_code == 422
     types = (await client.get('/api/v1/admin/inbound-sources/types')).json()
-    assert [t['type'] for t in types] == ['document.upsert']
+    assert [t['type'] for t in types] == ['document.upsert', 'news.upsert', 'announcement.upsert',
+                                         'corporate_action.upsert']
 
 
 async def test_receive_document_and_dedupe(anon, client):
