@@ -8,6 +8,7 @@ import { axisProps, gridProps, lineCursor, SERIES } from '@/components/charts/th
 import { PageHeader } from '@/components/common/page-header'
 import { EmptyState, ErrorState, PageLoader } from '@/components/common/states'
 import { Change, Signed } from '@/components/market/change'
+import { WatchButton } from '@/components/market/watch-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -94,7 +95,12 @@ export function StockDetailPage() {
       <PageHeader
         title={`${s.symbol} ${s.short_name}`}
         description={[s.name, MARKET_LABELS[s.market], s.kind === 'etf' ? 'ETF / ETN' : s.industry].filter(Boolean).join(' · ')}
-        actions={!s.is_active && <Badge variant="secondary">已下市 / 停止交易</Badge>}
+        actions={
+          <>
+            {!s.is_active && <Badge variant="secondary">已下市 / 停止交易</Badge>}
+            <WatchButton symbol={s.symbol} />
+          </>
+        }
       />
 
       <Card>

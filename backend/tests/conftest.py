@@ -54,7 +54,7 @@ async def anon(migrated):
     from src.models import User
     async with engine.begin() as conn:
         await conn.execute(text('TRUNCATE documents, users, inbound_sources, stocks, announcements, news_items, '
-                                'crawler_jobs, crawler_runs CASCADE'))
+                                'crawler_jobs, crawler_runs, watchlist_items CASCADE'))
     async with SessionLocal() as s:
         s.add(User(username=ADMIN['username'], name='管理員', role='admin',
                    password_hash=hash_password(ADMIN['password'])))

@@ -24,8 +24,10 @@ logger = logging.getLogger(__name__)
 # 事件 → 說明（會員可訂閱的事件；ping 為測試用，一律送出）
 EVENTS: dict[str, str] = {
     'announcement.created': '自選股有新的重大訊息 / 公告（公開資訊觀測站）',
-    'news_event.created': '自選股有新的新聞事件（多來源歸併後）',
-    'institutional.changed': '自選股三大法人買賣超異動',
+    'news.created': '自選股有新的新聞（標題、摘要與來源連結）',
+    'institutional.changed': '自選股當日三大法人買賣超公布',
+    'corporate_action.created': '自選股有新的除權息 / 分割 / 減資公告',
+    'news_event.created': '自選股有新的新聞事件（多來源歸併後；事件歸併完成後才會送出）',
     'ping': '測試推送',
 }
 # 第 n 次失敗後等多久再試（秒）；全部用完即標記 failed（共 1 + len 次）

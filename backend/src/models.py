@@ -283,3 +283,15 @@ class CrawlerRun(Base):
     message: Mapped[str] = mapped_column(String(1000), default='')
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ── 會員 ──
+class WatchlistItem(Base):
+    """會員自選股。(user_id, symbol) 唯一；sort_order 小的排前面。只記代號，不記任何持股數量或金額。"""
+    __tablename__ = 'watchlist_items'
+
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    symbol: Mapped[str] = mapped_column(ForeignKey('stocks.symbol', ondelete='CASCADE', onupdate='CASCADE'),
+                                        primary_key=True, index=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

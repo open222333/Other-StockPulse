@@ -70,18 +70,83 @@ curl -X POST http://localhost:8000/api/v1/me/webhooks/whk_xxx/test -H "Authoriza
 
 回傳這次送出的結果（`status`、`response_status`、`error`）。測試推送失敗不會計入失敗次數，也不會重試。
 
+網站上的操作介面：登入後的「自選股」與「追蹤通知」頁（`/watchlist`、`/notifications`）。
+
 ### 事件
+
+通知只針對**自選股**：會員在個股頁按「加入自選股」（或 `PUT /api/v1/me/watchlist/{symbol}`）後，該股票的新資料才會推送給他。
 
 | 事件 | 觸發時機 |
 |---|---|
-| `announcement.created` | 自選股有新的重大訊息 / 公告（公開資訊觀測站） |
-| `news_event.created` | 自選股有新的新聞事件（多來源歸併後） |
-| `institutional.changed` | 自選股三大法人買賣超異動 |
+| `announcement.created` | 自選股有新的重大訊息 / 公告（公開資訊觀測站或外部推送） |
+| `news.created` | 自選股有新的新聞（RSS 或外部推送；依標題、摘要辨識相關個股） |
+| `institutional.changed` | 自選股當日三大法人買賣超公布 |
+| `corporate_action.created` | 自選股有新的除權息 / 分割 / 減資公告 |
+| `news_event.created` | 自選股有新的新聞事件（多來源歸併後；事件歸併完成前不會送出） |
 | `ping` | 測試推送（不需訂閱） |
 
 `GET /api/v1/me/webhooks/events` 會列出目前所有可訂閱的事件。
 
-> 目前事件會由自選股、資料匯入等功能觸發；這些功能完成前只有 `ping` 會實際送出。
+規則：
+
+- 只對**新增**的資料通知；重複匯入（例如法人資料同一天抓兩次、已存在的公告）不會重送
+- 通知與資料在同一個資料庫交易產生：資料沒寫入就不會推送
+- 一則新聞提到多檔自選股時，同一位會員只收到一則，`symbols` 列出他追蹤的那幾檔
+- 金額、比例為字串（與公開 API 相同）；法人買賣超為股數整數，正 = 買超
+- `stock_url` 是 StockPulse 個股頁的路徑，前面接上網站網址即可
+
+各事件的 `data`：
+
+**`announcement.created`**
+
+```json
+{
+  "symbol": "2330", "market": "TWSE", "name": "台積電",
+  "announcement": {
+    "id": "ann_…", "title": "本公司董事會決議股利分派", "url": null,
+    "published_at": "2026-12-12T12:18:43+00:00", "source": "twse_mops"
+  },
+  "stock_url": "/stocks/2330"
+}
+```
+
+**`news.created`**
+
+```json
+{
+  "symbols": [{"symbol": "2330", "market": "TWSE", "name": "台積電"}],
+  "news": {
+    "id": "nws_…", "title": "台積電法說會釋出樂觀展望", "summary": "（摘要）",
+    "url": "https://news.example.com/a/1", "published_at": "2026-12-11T08:00:00+00:00", "source": "財經"
+  }
+}
+```
+
+新聞只有標題、摘要與原始連結，不含全文。
+
+**`institutional.changed`**
+
+```json
+{
+  "symbol": "2330", "market": "TWSE", "name": "台積電", "trade_date": "2026-12-11",
+  "foreign_net": 6000100, "trust_net": 300000, "dealer_net": -50000, "total_net": 6250100,
+  "unit": "shares", "stock_url": "/stocks/2330"
+}
+```
+
+**`corporate_action.created`**
+
+```json
+{
+  "symbol": "2330", "market": "TWSE", "name": "台積電", "action_type": "dividend",
+  "ex_date": "2026-12-18", "cash_dividend": "5.00000000", "stock_dividend_ratio": null, "ratio": null,
+  "payment_date": null, "effective_date": null, "stock_url": "/stocks/2330"
+}
+```
+
+`action_type`：`dividend`（除權息）、`split`（分割）、`capital_reduction`（減資）。預告表常先公告日期、之後才補金額，補金額的更新不會再推送一次，最新數字請以公開 API `/corporate-actions` 為準。
+
+**`ping`**：`{"message": "StockPulse webhook 測試", "webhook_id": "whk_…"}`
 
 ### 推送內容
 

@@ -4,6 +4,7 @@
  */
 import type { CrawlerJob, CrawlerRun, InboundEvent, InboundSource, InboundType } from '@/features/admin/api'
 import type { Announcement, CorporateAction, Institutional, NewsItem, Price, Stock } from '@/features/market/types'
+import type { Delivery, Webhook, WebhookEvent } from '@/features/member/api'
 import { addDays, taipeiToday } from '@/lib/format'
 
 import type { User } from '../types'
@@ -179,6 +180,16 @@ export function createDb(today = taipeiToday()) {
   ]
   const sources: (InboundSource & { secret: string })[] = []
   const events: Record<string, InboundEvent[]> = {}
+  // 會員：自選股（username → 代號，依順序）、webhook（含 owner 與 secret）、送出紀錄
+  const watchlists: Record<string, string[]> = { viewer: ['2330', '2317'] }
+  const webhooks: (Webhook & { owner: string; secret: string })[] = []
+  const deliveries: Record<string, Delivery[]> = {}
+  const webhookEvents: WebhookEvent[] = [
+    { event: 'announcement.created', description: '自選股有新的重大訊息 / 公告（公開資訊觀測站）' },
+    { event: 'news.created', description: '自選股有新的新聞（標題、摘要與來源連結）' },
+    { event: 'institutional.changed', description: '自選股當日三大法人買賣超公布' },
+    { event: 'corporate_action.created', description: '自選股有新的除權息 / 分割 / 減資公告' },
+  ]
 
   return {
     users: [...USERS],
@@ -193,6 +204,10 @@ export function createDb(today = taipeiToday()) {
     inboundTypes,
     sources,
     events,
+    watchlists,
+    webhooks,
+    deliveries,
+    webhookEvents,
     seq: 100,
   }
 }

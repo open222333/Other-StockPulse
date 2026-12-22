@@ -360,3 +360,22 @@ class CrawlerJobPatch(BaseModel):
     enabled: bool | None = None
     schedule: str | None = Field(default=None, max_length=100, description='cron（台北時間），例如 "40 14 * * 1-5"')
     config: dict | None = Field(default=None, description='整個取代；新聞為 {"feeds": [{"name", "url"}]}')
+
+
+# ── 自選股 ──
+class WatchlistItemOut(BaseModel):
+    symbol: str
+    market: Market
+    name: str
+    short_name: str
+    kind: Literal['stock', 'etf']
+    sort_order: int
+    added_at: datetime | None = None
+    trade_date: date | None = Field(None, description='最新收盤價的交易日')
+    close: Num | None = None
+    change: Num | None = None
+    change_percent: Num | None = Field(None, description='漲跌幅（%），小數 2 位')
+
+
+class WatchlistOrderIn(BaseModel):
+    symbols: list[str] = Field(description='依新順序排列的代號；未列出的排在後面，順序不變', max_length=500)

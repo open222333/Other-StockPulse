@@ -1,16 +1,22 @@
-"""把 sources 解析出的資料寫入資料庫（PostgreSQL upsert）。呼叫端負責 commit。"""
+"""把 sources 解析出的資料寫入資料庫（PostgreSQL upsert）。呼叫端負責 commit。
+
+新增的公告、新聞、三大法人、公司行動會對追蹤的會員觸發通知（src/notify.py），與資料同一個交易。
+"""
 import re
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src import notify
 from src.market.parse import ETF_PATTERN, SYMBOL_PATTERN
 from src.models import (Announcement, CorporateAction, DailyPrice, InstitutionalTrade, NewsItem, Stock,
                         new_id)
 
 BATCH = 1000
+# on conflict upsert 時判斷是新增還是更新：新增的列 xmax = 0
+_INSERTED = literal_column('(xmax = 0)').label('inserted')
 
 
 def _chunks(rows: list, size: int = BATCH):
@@ -80,14 +86,18 @@ async def upsert_corporate_actions(session: AsyncSession, market: str | None, re
                      'ratio': r.get('ratio'), 'payment_date': r.get('payment_date'),
                      'effective_date': r.get('effective_date'), 'source': source, 'note': r.get('note', '')[:200]})
     rows = list({(r['symbol'], r['action_type'], r['ex_date']): r for r in rows}.values())
+    inserted: set[str] = set()
     for chunk in _chunks(rows):
         stmt = insert(CorporateAction).values(chunk)
         ex = stmt.excluded
         keep = {c: func.coalesce(getattr(ex, c), getattr(CorporateAction, c))
                 for c in ('cash_dividend', 'stock_dividend_ratio', 'ratio', 'payment_date', 'effective_date')}
-        await session.execute(stmt.on_conflict_do_update(
+        res = await session.execute(stmt.on_conflict_do_update(
             constraint='uq_corporate_actions_event',
-            set_={**keep, 'market': ex.market, 'source': ex.source, 'note': ex.note, 'updated_at': func.now()}))
+            set_={**keep, 'market': ex.market, 'source': ex.source, 'note': ex.note, 'updated_at': func.now()})
+            .returning(CorporateAction.id, _INSERTED))
+        inserted |= {i for i, new in res.all() if new}
+    await notify.corporate_actions(session, [r for r in rows if r['id'] in inserted])
     return len(rows)
 
 
@@ -95,23 +105,30 @@ async def upsert_institutional(session: AsyncSession, market: str, trade_date: d
     known = await known_stocks(session)
     rows = list({r['symbol']: {**r, 'trade_date': trade_date, 'market': market}
                  for r in records if r['symbol'] in known}.values())
+    inserted: set[str] = set()
     for chunk in _chunks(rows):
         stmt = insert(InstitutionalTrade).values(chunk)
         ex = stmt.excluded
-        await session.execute(stmt.on_conflict_do_update(
+        res = await session.execute(stmt.on_conflict_do_update(
             index_elements=[InstitutionalTrade.symbol, InstitutionalTrade.trade_date],
-            set_={c: getattr(ex, c) for c in ('market', 'foreign_net', 'trust_net', 'dealer_net', 'total_net')}))
+            set_={c: getattr(ex, c) for c in ('market', 'foreign_net', 'trust_net', 'dealer_net', 'total_net')})
+            .returning(InstitutionalTrade.symbol, _INSERTED))
+        inserted |= {s for s, new in res.all() if new}
+    await notify.institutional(session, [r for r in rows if r['symbol'] in inserted])   # 同日重抓不重送
     return len(rows)
 
 
 async def insert_announcements(session: AsyncSession, records: list[dict]) -> list[str]:
     """已存在（source + external_id）的略過。回傳新增的 id。"""
     created: list[str] = []
-    for chunk in _chunks(records, 500):
-        stmt = insert(Announcement).values([{'id': new_id('ann'), **r} for r in chunk])
+    rows = [{'id': new_id('ann'), **r} for r in records]
+    for chunk in _chunks(rows, 500):
+        stmt = insert(Announcement).values(chunk)
         res = await session.execute(stmt.on_conflict_do_nothing(constraint='uq_announcements_external')
                                     .returning(Announcement.id))
         created += list(res.scalars())
+    ids = set(created)
+    await notify.announcements(session, [r for r in rows if r['id'] in ids])
     return created
 
 
@@ -146,8 +163,11 @@ async def insert_news(session: AsyncSession, records: list[dict]) -> list[str]:
         rows.append({'id': new_id('nws'), 'source': r['source'][:100], 'url': r['url'], 'title': r['title'],
                      'summary': r.get('summary', '')[:1000], 'symbols': [s for s in symbols if s in known],
                      'published_at': r['published_at']})
+    rows = list({r['url']: r for r in rows}.values())            # 同一批重複網址只留一筆
     for chunk in _chunks(rows, 500):
         res = await session.execute(insert(NewsItem).values(chunk)
                                     .on_conflict_do_nothing(index_elements=[NewsItem.url]).returning(NewsItem.id))
         created += list(res.scalars())
+    ids = set(created)
+    await notify.news(session, [r for r in rows if r['id'] in ids])
     return created

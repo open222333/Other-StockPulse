@@ -1,11 +1,13 @@
 /** 側欄導覽設定：新增頁面 → 在 router.tsx 加路由、在這裡加項目 */
 import {
+  Bell,
   Building2,
   CalendarDays,
   Megaphone,
   Newspaper,
   Radar,
   Settings,
+  Star,
   TrendingUp,
   Users,
   Webhook,
@@ -42,6 +44,13 @@ export const NAV: NavGroup[] = [
       { title: '除權息', url: '/calendar', icon: CalendarDays },
       { title: '重大訊息', url: '/announcements', icon: Megaphone },
       { title: '新聞', url: '/news', icon: Newspaper },
+    ],
+  },
+  {
+    label: '會員',
+    items: [
+      { title: '自選股', url: '/watchlist', icon: Star, auth: true },
+      { title: '追蹤通知', url: '/notifications', icon: Bell, auth: true },
     ],
   },
   {

@@ -76,6 +76,16 @@ export const routes: RouteObject[] = [
         element: <RequireAuth />,
         children: [
           {
+            path: 'watchlist',
+            lazy: () => import('@/pages/watchlist').then((m) => ({ Component: m.WatchlistPage })),
+            handle: { crumb: '自選股' },
+          },
+          {
+            path: 'notifications',
+            lazy: () => import('@/pages/notifications').then((m) => ({ Component: m.NotificationsPage })),
+            handle: { crumb: '追蹤通知' },
+          },
+          {
             path: 'settings',
             lazy: () => import('@/pages/settings').then((m) => ({ Component: m.SettingsPage })),
             handle: { crumb: '設定' },

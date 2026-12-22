@@ -95,6 +95,54 @@ describe('admin area', () => {
   }, 15_000)
 })
 
+describe('member: watchlist & notifications', () => {
+  it('asks guests to log in from the stock page, then adds to watchlist', async () => {
+    const { router } = renderApp('/stocks/6488')
+    await userEvent.click(await screen.findByRole('button', { name: '登入以加入自選股' }, { timeout: 8000 }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    await signIn('viewer', 'viewer')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/stocks/6488'))
+    const add = await screen.findByRole('button', { name: '加入自選股' }, { timeout: 8000 })
+    await userEvent.click(add)
+    expect(await screen.findByRole('button', { name: '已加入自選股' })).toHaveAttribute('aria-pressed', 'true')
+  }, 20_000)
+
+  it('lists, reorders and removes watchlist items', async () => {
+    renderApp('/login?redirect=%2Fwatchlist')
+    await signIn('viewer', 'viewer')
+    const table = await screen.findByRole('table', undefined, { timeout: 8000 })
+    const symbols = () => within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('a')?.textContent ?? '')
+    await waitFor(() => expect(symbols()).toEqual(['2330台積電上市', '2317鴻海上市']))
+    await userEvent.click(screen.getByRole('button', { name: '2317 上移' }))
+    await waitFor(() => expect(symbols()[0]).toMatch(/^2317/))
+    await userEvent.click(screen.getByRole('button', { name: '移除 2330' }))
+    await waitFor(() => expect(symbols()).toEqual(['2317鴻海上市']))
+  }, 15_000)
+
+  it('redirects guests away from member pages', async () => {
+    const { router } = renderApp('/notifications')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+  })
+
+  it('creates a webhook, shows the secret once, and sends a test', async () => {
+    renderApp('/login?redirect=%2Fnotifications')
+    await signIn('viewer', 'viewer')
+    await userEvent.click(await screen.findByRole('button', { name: /新增 webhook/ }, { timeout: 8000 }))
+    await userEvent.type(screen.getByLabelText('網址'), 'https://hooks.example.com/sp')
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'announcement.created' }))
+    await userEvent.click(screen.getByRole('button', { name: '建立' }))
+    expect((await screen.findByTestId('secret')).textContent).toMatch(/^whsec_/)
+    await userEvent.click(screen.getByRole('button', { name: '我已保存' }))
+    expect(await screen.findByText('https://hooks.example.com/sp')).toBeInTheDocument()
+    expect(screen.getByText(/事件：announcement.created/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /送出測試/ }))
+    await userEvent.click(screen.getByRole('button', { name: '送出紀錄' }))
+    const log = await screen.findByRole('table')
+    expect(await within(log).findByText('ping')).toBeInTheDocument()
+    expect(within(log).getByText('成功')).toBeInTheDocument()
+  }, 20_000)
+})
+
 describe('register', () => {
   it('validates and registers a new member', async () => {
     const { router } = renderApp('/register')

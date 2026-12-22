@@ -81,7 +81,8 @@ async def test_validation_and_ownership(anon, monkeypatch):
     monkeypatch.setattr(settings, 'WEBHOOK_MAX_PER_USER', 1)
     assert (await anon.post('/api/v1/me/webhooks', headers=h1, json={'url': PUBLIC})).status_code == 409
     events = (await anon.get('/api/v1/me/webhooks/events', headers=h1)).json()
-    assert {e['event'] for e in events} == {'announcement.created', 'news_event.created', 'institutional.changed'}
+    assert {e['event'] for e in events} == {'announcement.created', 'news.created', 'institutional.changed',
+                                           'corporate_action.created', 'news_event.created'}
 
 
 async def test_test_ping_is_signed(anon, receiver):

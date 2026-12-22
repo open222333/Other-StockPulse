@@ -5,6 +5,7 @@
  * 權限模擬：publicRead=true（預設，對應訪客模式）時 GET 不需登入；其餘方法需登入；/admin/* 需 admin。
  */
 import type { CrawlerJob } from '@/features/admin/api'
+import type { Delivery, Webhook } from '@/features/member/api'
 import { addDays, taipeiToday } from '@/lib/format'
 
 import type { Transport } from '../client'
@@ -229,6 +230,98 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
   })
   router.on('GET', '/admin/inbound-sources/:id/events', ({ params }) => json(db.events[params.id] ?? []))
 
+  // ── 會員：自選股 ──
+  const me = (headers: Headers) => currentUser(headers)!.username
+  const watchOut = (username: string) =>
+    (db.watchlists[username] ?? []).map((symbol, i) => {
+      const s = stockOf(symbol)!
+      const p = db.prices[symbol]?.at(-1)
+      return {
+        symbol, market: s.market, name: s.name, short_name: s.short_name, kind: s.kind, sort_order: i, added_at: null,
+        trade_date: p?.trade_date ?? null, close: p?.close ?? null, change: p?.change ?? null, change_percent: p ? pct(p.change, p.close) : null,
+      }
+    })
+  router.on('GET', '/me/watchlist', ({ headers }) => json(watchOut(me(headers))))
+  router.on('PUT', '/me/watchlist/:symbol', ({ headers, params }) => {
+    const s = stockOf(params.symbol)
+    if (!s) return error(404, `找不到股票 ${params.symbol.toUpperCase()}`)
+    const list = (db.watchlists[me(headers)] ??= [])
+    if (!list.includes(s.symbol)) {
+      if (list.length >= 100) return error(409, '自選股最多 100 檔')
+      list.push(s.symbol)
+    }
+    return json(watchOut(me(headers)))
+  })
+  router.on('DELETE', '/me/watchlist/:symbol', ({ headers, params }) => {
+    const u = me(headers)
+    db.watchlists[u] = (db.watchlists[u] ?? []).filter((x) => x !== params.symbol.toUpperCase())
+    return json(watchOut(u))
+  })
+  router.on('PUT', '/me/watchlist', ({ headers, body }) => {
+    const u = me(headers)
+    const current = db.watchlists[u] ?? []
+    const wanted = [...new Set(((body as { symbols?: string[] })?.symbols ?? []).map((x) => x.toUpperCase()))].filter((x) => current.includes(x))
+    db.watchlists[u] = [...wanted, ...current.filter((x) => !wanted.includes(x))]
+    return json(watchOut(u))
+  })
+
+  // ── 會員：追蹤通知 webhook ──
+  const hookOut = ({ owner: _o, secret, ...h }: (typeof db.webhooks)[number]) => ({ ...h, secret_hint: `${secret.slice(0, 10)}…` })
+  const ownHook = (headers: Headers, id: string) => db.webhooks.find((h) => h.id === id && h.owner === me(headers))
+  const badEvents = (events: string[]) => events.filter((e) => !db.webhookEvents.some((x) => x.event === e))
+  router.on('GET', '/me/webhooks/events', () => json(db.webhookEvents))
+  router.on('GET', '/me/webhooks', ({ headers }) => json(db.webhooks.filter((h) => h.owner === me(headers)).map(hookOut)))
+  router.on('POST', '/me/webhooks', ({ headers, body }) => {
+    const { url = '', name = '', events = [] } = (body ?? {}) as { url?: string; name?: string; events?: string[] }
+    if (!url.startsWith('https://')) return error(422, '網址必須是 https://')
+    if (/^https:\/\/(localhost|127\.|10\.|192\.168\.)/.test(url)) return error(422, '不可使用本機或內網網址')
+    if (badEvents(events).length) return error(422, `未知事件：${badEvents(events).join(', ')}`)
+    if (db.webhooks.filter((h) => h.owner === me(headers)).length >= 5) return error(409, '每位會員最多 5 個 webhook')
+    const h = {
+      id: `whk_${++db.seq}`, owner: me(headers), secret: newSecret(), name, url, events: [...new Set(events)].sort(), is_active: true,
+      disabled_reason: null, secret_hint: '', consecutive_failures: 0, last_success_at: null, last_failure_at: null, created_at: new Date().toISOString(),
+    }
+    db.webhooks.push(h)
+    return json({ ...hookOut(h), secret: h.secret }, 201)
+  })
+  router.on('PATCH', '/me/webhooks/:id', ({ headers, params, body }) => {
+    const h = ownHook(headers, params.id)
+    if (!h) return error(404, '找不到 webhook')
+    const patch = (body ?? {}) as Partial<Webhook>
+    if (patch.events && badEvents(patch.events).length) return error(422, `未知事件：${badEvents(patch.events).join(', ')}`)
+    Object.assign(h, patch)
+    if (patch.is_active) Object.assign(h, { disabled_reason: null, consecutive_failures: 0 })
+    return json(hookOut(h))
+  })
+  router.on('DELETE', '/me/webhooks/:id', ({ headers, params }) => {
+    const h = ownHook(headers, params.id)
+    if (!h) return error(404, '找不到 webhook')
+    db.webhooks.splice(db.webhooks.indexOf(h), 1)
+    return { status: 204 }
+  })
+  router.on('POST', '/me/webhooks/:id/rotate-secret', ({ headers, params }) => {
+    const h = ownHook(headers, params.id)
+    if (!h) return error(404, '找不到 webhook')
+    h.secret = newSecret()
+    return json({ ...hookOut(h), secret: h.secret })
+  })
+  router.on('POST', '/me/webhooks/:id/test', ({ headers, params }) => {
+    const h = ownHook(headers, params.id)
+    if (!h) return error(404, '找不到 webhook')
+    const now = new Date().toISOString()
+    // mock 不會真的送出：網址含 fail 時模擬失敗
+    const ok = !h.url.includes('fail')
+    const d: Delivery = {
+      id: `dlv_${++db.seq}`, event: 'ping', status: ok ? 'success' : 'failed', attempts: 1, response_status: ok ? 200 : 500,
+      error: ok ? null : 'HTTP 500', duration_ms: 42, next_attempt_at: now, created_at: now, delivered_at: ok ? now : null,
+    }
+    ;(db.deliveries[h.id] ??= []).unshift(d)
+    return json(d)
+  })
+  router.on('GET', '/me/webhooks/:id/deliveries', ({ headers, params }) =>
+    ownHook(headers, params.id) ? json(db.deliveries[params.id] ?? []) : error(404, '找不到 webhook'),
+  )
+
   return async (input, init) => {
     const url = new URL(input, 'http://mock.local')
     const path = url.pathname.replace(/^.*?\/api\/v\d+/, '') || '/'
@@ -248,7 +341,8 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
       if (!user) return respond(401, '未登入或登入已過期')
       if (user.role !== 'admin') return respond(403, '沒有權限')
     }
-    const isPublic = path.startsWith('/auth/') || (publicRead && method === 'GET')
+    // /me/* 一律需登入（GET 也是）
+    const isPublic = path.startsWith('/auth/') || (publicRead && method === 'GET' && !path.startsWith('/me/'))
     if (!isPublic && !user) return respond(401, '未登入或登入已過期')
     const res = await router.handle(method, path, url.searchParams, body, headers)
     const status = res?.status ?? 200

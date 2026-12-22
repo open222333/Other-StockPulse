@@ -73,3 +73,6 @@ CRAWLER_RUN_RETENTION_DAYS = get_int('CRAWLER', 'CRAWLER_RUN_RETENTION_DAYS', 90
 # ── 公開端點 ──
 PUBLIC_RATE_LIMIT_PER_MINUTE = get_int('PUBLIC', 'PUBLIC_RATE_LIMIT_PER_MINUTE', 120)  # 每個 IP；0 = 不限制
 PUBLIC_CACHE_SECONDS = get_int('PUBLIC', 'PUBLIC_CACHE_SECONDS', 60)                   # Cache-Control max-age
+
+# ── 會員 ──
+WATCHLIST_MAX = get_int('MEMBER', 'WATCHLIST_MAX', 100)   # 每位會員自選股上限
