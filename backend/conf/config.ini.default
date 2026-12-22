@@ -49,6 +49,14 @@ HNSW_ITERATIVE_SCAN=true
 JWT_EXPIRE_MINUTES=10080
 ; 開放一般會員自行註冊（自選股、追蹤通知）
 ALLOW_REGISTRATION=true
+; 防暴力破解：時間窗（秒）內失敗達上限就暫時拒絕（0 = 不限制）
+AUTH_THROTTLE_WINDOW_SECONDS=900
+; 同 IP + 同帳號 / 同 IP / 同帳號（任何 IP）的登入失敗上限
+AUTH_LOGIN_MAX_FAILURES=5
+AUTH_LOGIN_IP_MAX_FAILURES=20
+AUTH_LOGIN_ACCOUNT_MAX_FAILURES=20
+; 每個 IP 每小時註冊上限
+AUTH_REGISTER_PER_IP_PER_HOUR=5
 
 [WEBHOOK]
 ; 在 API 行程內執行送出 worker（多台 API 時可只開一台；也可都開，以資料列鎖避免重複送出）

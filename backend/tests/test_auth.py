@@ -87,3 +87,66 @@ async def test_deactivated_user_is_logged_out(anon):
         await s.commit()
     assert (await anon.get('/api/v1/auth/me', headers=h)).status_code == 401
     assert (await anon.post('/api/v1/auth/login', json={'username': 'frank', 'password': 'frank-pass'})).status_code == 401
+
+
+async def test_login_throttled_after_repeated_failures(anon, monkeypatch):
+    from src import settings
+    monkeypatch.setattr(settings, 'AUTH_LOGIN_MAX_FAILURES', 3)
+    bad = {'username': 'admin', 'password': 'wrong'}
+    for _ in range(3):
+        assert (await anon.post('/api/v1/auth/login', json=bad)).status_code == 401
+    r = await anon.post('/api/v1/auth/login', json=bad)
+    assert r.status_code == 429 and int(r.headers['retry-after']) > 0 and '分鐘後再試' in r.json()['detail']
+    # 被鎖時即使密碼正確也拒絕（不做比對，避免被拿來確認密碼）
+    assert (await anon.post('/api/v1/auth/login', json=ADMIN)).status_code == 429
+    # 帳號大小寫 / 前後空白視為同一帳號
+    assert (await anon.post('/api/v1/auth/login', json={**bad, 'username': ' ADMIN '})).status_code == 429
+
+
+async def test_login_success_clears_failures(anon, monkeypatch):
+    from src import settings
+    monkeypatch.setattr(settings, 'AUTH_LOGIN_MAX_FAILURES', 3)
+    bad = {'username': 'admin', 'password': 'wrong'}
+    for _ in range(2):
+        await anon.post('/api/v1/auth/login', json=bad)
+    assert (await anon.post('/api/v1/auth/login', json=ADMIN)).status_code == 200
+    for _ in range(2):                                  # 重新計算
+        assert (await anon.post('/api/v1/auth/login', json=bad)).status_code == 401
+
+
+async def test_ip_limit_across_accounts(anon, monkeypatch):
+    from src import settings
+    monkeypatch.setattr(settings, 'AUTH_LOGIN_IP_MAX_FAILURES', 4)
+    for i in range(4):
+        await anon.post('/api/v1/auth/login', json={'username': f'ghost{i}', 'password': 'x'})
+    assert (await anon.post('/api/v1/auth/login', json={'username': 'ghost9', 'password': 'x'})).status_code == 429
+
+
+async def test_register_limited_per_ip(anon, monkeypatch):
+    from src import settings
+    monkeypatch.setattr(settings, 'AUTH_REGISTER_PER_IP_PER_HOUR', 2)
+    for i in range(2):
+        r = await anon.post('/api/v1/auth/register', json={'username': f'user{i}', 'password': 'long-enough'})
+        assert r.status_code == 201
+    r = await anon.post('/api/v1/auth/register', json={'username': 'user9', 'password': 'long-enough'})
+    assert r.status_code == 429
+
+
+async def test_change_password_throttled(anon, monkeypatch):
+    from src import settings
+    monkeypatch.setattr(settings, 'AUTH_LOGIN_MAX_FAILURES', 2)
+    r = await anon.post('/api/v1/auth/register', json={'username': 'gina', 'password': 'gina-pass'})
+    h = bearer(r)
+    body = {'old_password': 'wrong', 'new_password': 'new-gina-pass'}
+    for _ in range(2):
+        assert (await anon.post('/api/v1/auth/change-password', headers=h, json=body)).status_code == 400
+    ok = {'old_password': 'gina-pass', 'new_password': 'new-gina-pass'}
+    assert (await anon.post('/api/v1/auth/change-password', headers=h, json=ok)).status_code == 429
+
+
+async def test_throttle_disabled_with_zero(anon, monkeypatch):
+    from src import settings
+    for k in ('AUTH_LOGIN_MAX_FAILURES', 'AUTH_LOGIN_IP_MAX_FAILURES', 'AUTH_LOGIN_ACCOUNT_MAX_FAILURES'):
+        monkeypatch.setattr(settings, k, 0)
+    for _ in range(30):
+        assert (await anon.post('/api/v1/auth/login', json={'username': 'admin', 'password': 'x'})).status_code == 401

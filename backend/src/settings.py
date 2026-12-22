@@ -40,6 +40,12 @@ API_KEY = get_setting('API', 'API_KEY', '')
 JWT_SECRET = get_setting('AUTH', 'JWT_SECRET', '')
 JWT_EXPIRE_MINUTES = get_int('AUTH', 'JWT_EXPIRE_MINUTES', 60 * 24 * 7)
 ALLOW_REGISTRATION = get_bool('AUTH', 'ALLOW_REGISTRATION', True)   # 開放一般會員自行註冊
+# 防暴力破解（0 = 不限制）：時間窗內的失敗次數上限
+AUTH_THROTTLE_WINDOW_SECONDS = get_int('AUTH', 'AUTH_THROTTLE_WINDOW_SECONDS', 900)
+AUTH_LOGIN_MAX_FAILURES = get_int('AUTH', 'AUTH_LOGIN_MAX_FAILURES', 5)                # 同 IP + 同帳號
+AUTH_LOGIN_IP_MAX_FAILURES = get_int('AUTH', 'AUTH_LOGIN_IP_MAX_FAILURES', 20)         # 同 IP（任何帳號）
+AUTH_LOGIN_ACCOUNT_MAX_FAILURES = get_int('AUTH', 'AUTH_LOGIN_ACCOUNT_MAX_FAILURES', 20)  # 同帳號（任何 IP）
+AUTH_REGISTER_PER_IP_PER_HOUR = get_int('AUTH', 'AUTH_REGISTER_PER_IP_PER_HOUR', 5)
 LOG_LEVEL = get_setting('LOG', 'LOG_LEVEL', 'INFO')
 
 # ── Webhook ──

@@ -60,9 +60,10 @@ async def anon(migrated):
                    password_hash=hash_password(ADMIN['password'])))
         await s.commit()
     app.state.provider = build_provider()
-    from src.api import public
+    from src.api import public, throttle
     from tests.fakes import FakeFetcher
     public.reset()
+    throttle.reset()
     app.state.fetcher = FakeFetcher()
     app.state.crawler_tasks = set()
     app.state.scheduler = None
