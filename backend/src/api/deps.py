@@ -5,7 +5,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src import settings
-from src.auth import decode_token
+from src.auth import decode_token_claims
 from src.db import SessionLocal
 from src.embedding import EmbeddingProvider
 from src.models import User
@@ -19,12 +19,14 @@ def get_provider(request: Request) -> EmbeddingProvider:
 
 async def _load_user(token: str) -> User | None:
     """以獨立的 session 查詢登入者，避免在路由的 session 上先開交易（有些路由會自行 session.begin()）。"""
-    user_id = decode_token(token)
-    if user_id is None:
+    claims = decode_token_claims(token)
+    if claims is None:
         return None
+    user_id, version = claims
     async with SessionLocal() as s:
         user = await s.get(User, user_id)
-    return user if user and user.is_active else None
+    # 停用帳號、改過密碼（token_version 已遞增）的舊 token 都視為未登入
+    return user if user and user.is_active and user.token_version == version else None
 
 
 def _unauthorized(detail: str = '未登入或登入已過期') -> HTTPException:

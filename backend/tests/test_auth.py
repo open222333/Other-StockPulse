@@ -70,9 +70,12 @@ async def test_change_password(anon):
     assert bad.status_code == 400
     ok = await anon.post('/api/v1/auth/change-password', headers=h,
                          json={'old_password': 'erin-pass', 'new_password': 'new-erin-pass'})
-    assert ok.status_code == 204
+    assert ok.status_code == 200 and ok.json()['user']['username'] == 'erin'
     assert (await anon.post('/api/v1/auth/login', json={'username': 'erin', 'password': 'erin-pass'})).status_code == 401
     assert (await anon.post('/api/v1/auth/login', json={'username': 'erin', 'password': 'new-erin-pass'})).status_code == 200
+    # 改密碼前發出的 token（其他裝置）立即失效；回傳的新 token 可繼續使用
+    assert (await anon.get('/api/v1/auth/me', headers=h)).status_code == 401
+    assert (await anon.get('/api/v1/auth/me', headers=bearer(ok))).status_code == 200
 
 
 async def test_deactivated_user_is_logged_out(anon):

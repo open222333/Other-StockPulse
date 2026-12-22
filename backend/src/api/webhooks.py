@@ -7,12 +7,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import settings
+from src.api import throttle
 from src.api.deps import get_current_user
 from src.db import get_session
 from src.models import User, Webhook, WebhookDelivery, new_id
 from src.schemas import (DeliveryOut, WebhookCreated, WebhookEventInfo, WebhookIn, WebhookOut, WebhookPatch)
 from src.webhooks import signing
 from src.webhooks.outbound import EVENTS, USER_AGENT, attempt, envelope
+from src.webhooks.transport import build_client
 from src.webhooks.urls import UnsafeURL, check_url
 
 router = APIRouter(prefix='/me/webhooks', tags=['webhooks'])
@@ -46,10 +48,9 @@ async def _own(session: AsyncSession, user: User, hook_id: str) -> Webhook:
     return h
 
 
-def http_client(request: Request) -> httpx.AsyncClient:
-    """測試時可替換 app.state.webhook_client。"""
-    client = getattr(request.app.state, 'webhook_client', None)
-    return client or httpx.AsyncClient(headers={'User-Agent': USER_AGENT})
+def http_client(request: Request) -> httpx.AsyncClient | None:
+    """lifespan 建立的共用 client（測試時可替換）；沒有時回傳 None，由呼叫端臨時建立。"""
+    return getattr(request.app.state, 'webhook_client', None)
 
 
 @router.get('/events', response_model=list[WebhookEventInfo])
@@ -120,6 +121,9 @@ async def send_test(hook_id: str, request: Request, user: User = Depends(get_cur
                     session: AsyncSession = Depends(get_session)):
     """立即送出一次 ping（不重試），回傳結果。停用中的 webhook 也可以測試。"""
     h = await _own(session, user, hook_id)
+    limit = [(f'webhook-test:{h.id}', settings.WEBHOOK_TEST_PER_MINUTE)]
+    throttle.check(limit, window=60, detail=f'測試推送每分鐘最多 {settings.WEBHOOK_TEST_PER_MINUTE} 次，請稍後再試')
+    throttle.record(limit[0][0])
     now = datetime.now(UTC)
     did = new_id('dlv')
     d = WebhookDelivery(id=did, webhook_id=h.id, event='ping', created_at=now, next_attempt_at=now,
@@ -129,11 +133,12 @@ async def send_test(hook_id: str, request: Request, user: User = Depends(get_cur
     # 測試推送不影響 webhook 狀態（失敗計數、自動停用）
     saved = {k: getattr(h, k) for k in ('is_active', 'disabled_reason', 'consecutive_failures',
                                          'last_success_at', 'last_failure_at')}
-    client = http_client(request)
+    shared = http_client(request)
+    client = shared or build_client(USER_AGENT)
     try:
         await attempt(client, h, d)
     finally:
-        if client is not getattr(request.app.state, 'webhook_client', None):
+        if shared is None:
             await client.aclose()
     for k, v in saved.items():
         setattr(h, k, v)

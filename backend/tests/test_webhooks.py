@@ -241,3 +241,43 @@ async def test_url_rechecked_before_send(anon, receiver, monkeypatch):
         d = (await s.execute(select(WebhookDelivery))).scalar_one()
         assert d.status == 'failed' and d.error.startswith('unsafe_url')
     assert receiver.requests == []
+
+
+async def test_test_ping_rate_limited(anon, receiver, monkeypatch):
+    from src import settings
+    monkeypatch.setattr(settings, 'WEBHOOK_TEST_PER_MINUTE', 2)
+    h = await member(anon)
+    hid = (await anon.post('/api/v1/me/webhooks', headers=h, json={'url': PUBLIC})).json()['id']
+    for _ in range(2):
+        assert (await anon.post(f'/api/v1/me/webhooks/{hid}/test', headers=h)).status_code == 200
+    r = await anon.post(f'/api/v1/me/webhooks/{hid}/test', headers=h)
+    assert r.status_code == 429 and '每分鐘最多 2 次' in r.json()['detail']
+    assert len(receiver.requests) == 2
+
+
+async def test_cleanup_removes_old_records(anon, client, monkeypatch):
+    from src import settings
+    from src.db import SessionLocal
+    from src.models import InboundEvent, WebhookDelivery
+    from src.webhooks.outbound import cleanup, dispatch
+    await _setup_hooks(anon)
+    src = (await client.post('/api/v1/admin/inbound-sources', json={'name': 'c1'})).json()
+    old = datetime.now(UTC) - timedelta(days=40)
+    async with SessionLocal() as s:
+        for _ in range(3):
+            await dispatch(s, 'announcement.created', {})
+        await s.commit()
+        rows = (await s.execute(select(WebhookDelivery).order_by(WebhookDelivery.id))).scalars().all()
+        rows[0].status, rows[0].created_at = 'success', old       # 過期且已完成 → 刪
+        rows[1].status, rows[1].created_at = 'pending', old       # 過期但還在重試 → 保留
+        s.add(InboundEvent(id='ibe_old', source_id=src['id'], delivery_id='o', type='news.upsert',
+                           status='processed', received_at=old))
+        s.add(InboundEvent(id='ibe_new', source_id=src['id'], delivery_id='n', type='news.upsert',
+                           status='processed'))
+        await s.commit()
+        assert await cleanup(s) == (1, 1)
+        assert len((await s.execute(select(WebhookDelivery))).scalars().all()) == 2
+        assert [e.id for e in (await s.execute(select(InboundEvent))).scalars()] == ['ibe_new']
+        monkeypatch.setattr(settings, 'WEBHOOK_DELIVERY_RETENTION_DAYS', 0)
+        monkeypatch.setattr(settings, 'INBOUND_EVENT_RETENTION_DAYS', 0)
+        assert await cleanup(s) == (0, 0)

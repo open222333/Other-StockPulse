@@ -22,7 +22,8 @@ def user_out(u: User) -> UserOut:
 
 
 def _session(u: User) -> SessionOut:
-    return SessionOut(access_token=create_token(u.id, u.role), expires_in=settings.JWT_EXPIRE_MINUTES * 60,
+    return SessionOut(access_token=create_token(u.id, u.role, version=u.token_version or 0),
+                      expires_in=settings.JWT_EXPIRE_MINUTES * 60,
                       user=user_out(u))
 
 
@@ -76,7 +77,7 @@ async def me(user: User = Depends(get_current_user)):
     return user_out(user)
 
 
-@router.post('/change-password', status_code=status.HTTP_204_NO_CONTENT)
+@router.post('/change-password', response_model=SessionOut)
 async def change_password(body: PasswordChangeIn, user: User = Depends(get_current_user),
                           session: AsyncSession = Depends(get_session)):
     limits = throttle.password_key(user.id)
@@ -87,4 +88,6 @@ async def change_password(body: PasswordChangeIn, user: User = Depends(get_curre
     throttle.clear(limits[0][0])
     row = await session.get(User, user.id)
     row.password_hash = hash_password(body.new_password)
+    row.token_version = (row.token_version or 0) + 1      # 其他裝置的登入全部失效
     await session.commit()
+    return _session(row)                                    # 回傳新 token，目前這個裝置保持登入

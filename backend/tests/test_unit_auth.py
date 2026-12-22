@@ -24,3 +24,9 @@ def test_token_with_other_secret_or_alg_rejected():
     assert auth.decode_token(forged) is None
     unsigned = jwt.encode({'sub': 'usr_1', 'exp': 9999999999}, None, algorithm='none')
     assert auth.decode_token(unsigned) is None
+
+
+def test_token_carries_version():
+    assert auth.decode_token_claims(auth.create_token('usr_1', 'viewer', version=3)) == ('usr_1', 3)
+    legacy = jwt.encode({'sub': 'usr_1', 'exp': 9999999999}, auth._secret, algorithm='HS256')
+    assert auth.decode_token_claims(legacy) == ('usr_1', 0)        # 舊 token 沒有 ver

@@ -74,6 +74,7 @@ async def test_admin_endpoints_need_admin_or_api_key(anon, monkeypatch):
     from src import settings
     assert (await anon.get('/api/v1/documents')).status_code == 401          # 未登入
     assert (await anon.get('/api/v1/health')).status_code == 200             # health 公開
+    assert (await anon.get('/api/v1/health?deep=true')).json() == {'status': 'ok'}   # 訪客只看到 status
     # 一般會員：403
     r = await anon.post('/api/v1/auth/register', json={'username': 'member', 'password': 'member-pass'})
     member = {'Authorization': f"Bearer {r.json()['access_token']}"}

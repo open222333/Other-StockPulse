@@ -73,6 +73,11 @@ WEBHOOK_ALLOW_PRIVATE_URLS=false
 ; 外部推送（inbound）：body 上限（bytes）、簽章時間戳容許誤差（秒）
 INBOUND_MAX_BODY_BYTES=1000000
 INBOUND_TOLERANCE_SECONDS=300
+; 每個 webhook 每分鐘測試推送上限
+WEBHOOK_TEST_PER_MINUTE=5
+; 送出紀錄（成功 / 失敗）、外部推送收件紀錄保留天數；0 = 不刪
+WEBHOOK_DELIVERY_RETENTION_DAYS=30
+INBOUND_EVENT_RETENTION_DAYS=30
 
 [CRAWLER]
 ; API 行程內執行排程（多台 API 都開也不會重複執行，以資料庫鎖確保同一工作同時只跑一個）

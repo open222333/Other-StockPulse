@@ -57,3 +57,37 @@ async def test_private_allowed_only_in_dev(monkeypatch):
     from src import settings
     monkeypatch.setattr(settings, 'WEBHOOK_ALLOW_PRIVATE_URLS', True)
     await check_url('http://localhost:9000/hook', resolve=resolver('127.0.0.1'))
+
+
+async def test_pinned_transport_connects_to_checked_ip():
+    import httpx
+
+    from src.webhooks.transport import PinnedTransport
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200)
+    t = PinnedTransport(httpx.MockTransport(handler), resolve=resolver('93.184.215.14'))
+    async with httpx.AsyncClient(transport=t) as c:
+        await c.post('https://hooks.example.com:8443/x?y=1', content=b'{}')
+    r = seen[0]
+    assert str(r.url) == 'https://93.184.215.14:8443/x?y=1'          # 連到檢查過的 IP
+    assert r.headers['host'] == 'hooks.example.com:8443'             # Host 與 SNI 保留原主機名稱
+    assert r.extensions['sni_hostname'] == 'hooks.example.com'
+
+
+async def test_pinned_transport_ipv6_and_rejects_private():
+    import httpx
+
+    from src.webhooks.transport import PinnedTransport
+    seen = []
+    t = PinnedTransport(httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(200)),
+                        resolve=resolver('2606:2800::1'))
+    async with httpx.AsyncClient(transport=t) as c:
+        await c.post('https://hooks.example.com/x')
+    assert str(seen[0].url) == 'https://[2606:2800::1]/x'
+    bad = PinnedTransport(httpx.MockTransport(lambda r: httpx.Response(200)), resolve=resolver('10.0.0.1'))
+    async with httpx.AsyncClient(transport=bad) as c:
+        with pytest.raises(httpx.ConnectError, match='unsafe_url'):
+            await c.post('https://hooks.example.com/x')

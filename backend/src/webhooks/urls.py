@@ -16,8 +16,9 @@ async def _resolve(host: str, port: int) -> list[str]:
     return sorted({info[4][0] for info in infos})
 
 
-async def check_url(url: str, *, resolve=None) -> None:
-    """不安全時拋出 UnsafeURL（訊息可直接顯示給使用者）。resolve 可替換 DNS 查詢（測試用）。"""
+async def check_url(url: str, *, resolve=None) -> list[str]:
+    """不安全時拋出 UnsafeURL（訊息可直接顯示給使用者）。resolve 可替換 DNS 查詢（測試用）。
+    回傳檢查過的 IP（連線時應使用這些 IP，見 webhooks/transport.py）；允許內網的開發模式回傳空陣列（不檢查）。"""
     resolve = resolve or _resolve
     parts = urlsplit(url)
     allow_private = settings.WEBHOOK_ALLOW_PRIVATE_URLS
@@ -32,7 +33,7 @@ async def check_url(url: str, *, resolve=None) -> None:
     except ValueError:
         raise UnsafeURL('連接埠不正確') from None
     if allow_private:
-        return
+        return []
     if parts.hostname.lower() in ('localhost',) or parts.hostname.lower().endswith(('.localhost', '.local', '.internal')):
         raise UnsafeURL('不可使用本機或內網網址')
     try:
@@ -47,3 +48,4 @@ async def check_url(url: str, *, resolve=None) -> None:
             ip = ip.ipv4_mapped
         if not ip.is_global or ip.is_multicast:
             raise UnsafeURL('不可使用本機或內網網址')
+    return list(addrs)

@@ -1,4 +1,4 @@
-"""登入 / 註冊 / 改密碼的嘗試次數限制（防暴力破解）。
+"""嘗試次數限制：登入 / 註冊 / 改密碼（防暴力破解）、webhook 測試推送。
 
 只記錄「失敗」：同一個 key 在時間窗內失敗達上限就暫時拒絕，成功登入會清除該 IP + 帳號的紀錄。
 三種 key 互相補足：
@@ -48,8 +48,8 @@ def _trim(key: str, now: float, window: float) -> deque:
     return q
 
 
-def check(limits: list[tuple[str, int]], *, window: float | None = None) -> None:
-    """任何一個 key 達上限就回 429（帶 Retry-After）。limit <= 0 代表不限制。"""
+def check(limits: list[tuple[str, int]], *, window: float | None = None, detail: str | None = None) -> None:
+    """任何一個 key 達上限就回 429（帶 Retry-After）。limit <= 0 代表不限制。detail 可自訂訊息。"""
     now = time.monotonic()
     w = window or _window()
     _sweep(now)
@@ -60,7 +60,8 @@ def check(limits: list[tuple[str, int]], *, window: float | None = None) -> None
         if len(q) >= limit:
             retry = max(1, int(w - (now - q[0])) + 1)
             minutes = max(1, (retry + 59) // 60)
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f'嘗試次數過多，請 {minutes} 分鐘後再試',
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                detail or f'嘗試次數過多，請 {minutes} 分鐘後再試',
                                 headers={'Retry-After': str(retry)})
 
 

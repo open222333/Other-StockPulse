@@ -14,7 +14,8 @@ from src.embedding import build_provider
 from src.market.fetcher import Fetcher
 from src.market.scheduler import CrawlerScheduler
 from src.models import Embedding
-from src.webhooks.outbound import run_worker
+from src.webhooks.outbound import USER_AGENT, run_worker
+from src.webhooks.transport import build_client
 
 logging.basicConfig(level=settings.LOG_LEVEL, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -47,7 +48,9 @@ async def lifespan(app: FastAPI):
         except Exception:  # noqa: BLE001 - DB 尚未 migrate 時不擋啟動，由 /health 與日誌回報
             logger.exception('爬蟲排程啟動失敗')
     stop = asyncio.Event()
-    worker = asyncio.create_task(run_worker(stop)) if settings.WEBHOOK_WORKER_ENABLED else None
+    app.state.webhook_client = build_client(USER_AGENT)   # worker 與測試推送共用（連線釘選檢查過的 IP）
+    worker = (asyncio.create_task(run_worker(stop, app.state.webhook_client))
+              if settings.WEBHOOK_WORKER_ENABLED else None)
     yield
     stop.set()
     if app.state.scheduler:
@@ -57,6 +60,7 @@ async def lifespan(app: FastAPI):
     if worker:
         with suppress(asyncio.CancelledError):
             await asyncio.wait_for(worker, timeout=settings.WEBHOOK_TIMEOUT + 5)
+    await app.state.webhook_client.aclose()
     await app.state.fetcher.aclose()
     await app.state.provider.aclose()
     await engine.dispose()

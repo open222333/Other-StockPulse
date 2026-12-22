@@ -68,7 +68,7 @@ curl -X POST http://localhost:8000/api/v1/me/webhooks \
 curl -X POST http://localhost:8000/api/v1/me/webhooks/whk_xxx/test -H "Authorization: Bearer $TOKEN"
 ```
 
-回傳這次送出的結果（`status`、`response_status`、`error`）。測試推送失敗不會計入失敗次數，也不會重試。
+回傳這次送出的結果（`status`、`response_status`、`error`）。測試推送失敗不會計入失敗次數，也不會重試；每個 webhook 每分鐘最多 5 次（`WEBHOOK_TEST_PER_MINUTE`），超過回 429。
 
 網站上的操作介面：登入後的「自選股」與「追蹤通知」頁（`/watchlist`、`/notifications`）。
 
@@ -400,14 +400,17 @@ curl -X POST "http://localhost:8080/api/v1/webhooks/inbound/src_1a2b3c4d5e6f7a8b
 | `WEBHOOK_ALLOW_PRIVATE_URLS` | **僅限本機開發**：允許 http 與本機 / 內網網址 | `false` |
 | `INBOUND_MAX_BODY_BYTES` | 外部推送 body 上限 | `1000000` |
 | `INBOUND_TOLERANCE_SECONDS` | 簽章時間戳容許誤差（秒） | `300` |
+| `WEBHOOK_TEST_PER_MINUTE` | 每個 webhook 每分鐘測試推送上限 | `5` |
+| `WEBHOOK_DELIVERY_RETENTION_DAYS` | 送出紀錄（成功 / 失敗）保留天數；`0` = 不刪 | `30` |
+| `INBOUND_EVENT_RETENTION_DAYS` | 外部推送收件紀錄保留天數；`0` = 不刪 | `30` |
 
-多台 API 同時開 worker 也不會重複送出（以資料庫列鎖 `FOR UPDATE SKIP LOCKED` 分配）。
+多台 API 同時開 worker 也不會重複送出（以資料庫列鎖 `FOR UPDATE SKIP LOCKED` 分配）。worker 每小時清除一次過期紀錄；待重試的推送不會被清除。
 
 本機測試追蹤通知：設 `WEBHOOK_ALLOW_PRIVATE_URLS=true`，在本機起一個接收端（例如上面的 FastAPI 範例跑在 `http://localhost:9000`）。
 
 ## 安全性
 
-- **SSRF**：建立時與每次送出前都會解析網址，任何一個 IP 是本機、內網、link-local（含雲端 metadata `169.254.169.254`）就拒絕；不跟隨轉址。DNS 在檢查與連線之間被改指（DNS rebinding）仍有極小的時間差；對安全要求更高時，可在主機防火牆禁止 API 容器連往內網
+- **SSRF**：建立時與每次送出前都會解析網址，任何一個 IP 是本機、內網、link-local（含雲端 metadata `169.254.169.254`）就拒絕；不跟隨轉址。送出時直接連到**檢查過的那個 IP**（Host 標頭與 TLS 憑證驗證仍用原主機名稱，見 `backend/src/webhooks/transport.py`），DNS 在檢查後被改指（DNS rebinding）也連不到內網。送出 client 不使用環境變數的 HTTP proxy
 - **secret 儲存**：HMAC 需要原始 secret，所以以明文存在資料庫（`webhooks.secret`、`inbound_sources.secret`）；API 只在建立 / 重設時回傳，列表只顯示遮蔽後的 `secret_hint`。資料庫備份請一併保護
 - **外洩處理**：用 `rotate-secret` 重設，舊 secret 立即失效
 - **inbound 回應**：來源不存在、停用、簽章錯誤都回同一個 `401`，不透露來源是否存在

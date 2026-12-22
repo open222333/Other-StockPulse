@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import settings
@@ -144,19 +144,45 @@ async def process_due(session: AsyncSession, client: httpx.AsyncClient, limit: i
     return len(rows)
 
 
-async def run_worker(stop: asyncio.Event) -> None:
-    """API 啟動時在背景執行（WEBHOOK_WORKER_ENABLED=true）。"""
+async def cleanup(session: AsyncSession) -> tuple[int, int]:
+    """刪除超過保存期限的送出紀錄（成功 / 失敗，不含待重試）與外部推送收件紀錄。回傳刪除筆數。"""
+    from src.models import InboundEvent
+    now = _now()
+    n_dlv = n_ibe = 0
+    if settings.WEBHOOK_DELIVERY_RETENTION_DAYS > 0:
+        cutoff = now - timedelta(days=settings.WEBHOOK_DELIVERY_RETENTION_DAYS)
+        n_dlv = (await session.execute(delete(WebhookDelivery).where(
+            WebhookDelivery.status != 'pending', WebhookDelivery.created_at < cutoff))).rowcount
+    if settings.INBOUND_EVENT_RETENTION_DAYS > 0:
+        cutoff = now - timedelta(days=settings.INBOUND_EVENT_RETENTION_DAYS)
+        n_ibe = (await session.execute(delete(InboundEvent).where(InboundEvent.received_at < cutoff))).rowcount
+    await session.commit()
+    return n_dlv, n_ibe
+
+
+CLEANUP_INTERVAL = 3600.0
+
+
+async def run_worker(stop: asyncio.Event, client: httpx.AsyncClient) -> None:
+    """API 啟動時在背景執行（WEBHOOK_WORKER_ENABLED=true）。client 由 lifespan 建立（見 webhooks/transport.py）。
+    每小時順便清除過期的送出 / 收件紀錄。"""
     from src.db import SessionLocal
-    async with httpx.AsyncClient(headers={'User-Agent': USER_AGENT}) as client:
-        while not stop.is_set():
-            try:
+    last_cleanup = 0.0
+    while not stop.is_set():
+        try:
+            async with SessionLocal() as s:
+                n = await process_due(s, client)
+            if time.monotonic() - last_cleanup > CLEANUP_INTERVAL:
+                last_cleanup = time.monotonic()
                 async with SessionLocal() as s:
-                    n = await process_due(s, client)
-            except Exception:  # noqa: BLE001 - worker 不可因單次錯誤停止
-                logger.exception('webhook worker 執行失敗')
-                n = 0
-            if n == 0:
-                try:
-                    await asyncio.wait_for(stop.wait(), timeout=settings.WEBHOOK_POLL_SECONDS)
-                except TimeoutError:
-                    pass
+                    n_dlv, n_ibe = await cleanup(s)
+                if n_dlv or n_ibe:
+                    logger.info('已清除過期紀錄：送出 %d 筆、收件 %d 筆', n_dlv, n_ibe)
+        except Exception:  # noqa: BLE001 - worker 不可因單次錯誤停止
+            logger.exception('webhook worker 執行失敗')
+            n = 0
+        if n == 0:
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=settings.WEBHOOK_POLL_SECONDS)
+            except TimeoutError:
+                pass

@@ -47,6 +47,7 @@ async def main() -> None:
             else:
                 user.role, user.is_active = 'admin', True
                 user.password_hash = hash_password(password)
+                user.token_version = (user.token_version or 0) + 1   # 舊的登入全部失效
                 action = '已更新（設為管理員並重設密碼）'
             await s.commit()
             print(f'{action}：{user.username}')

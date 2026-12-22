@@ -40,7 +40,8 @@
 項目：
 
 - [x] 資料表：股票主檔、每日行情、除權息 / 公司行動、法人買賣超、公告、新聞、爬蟲排程與執行紀錄（migration `0004`）
-- [ ] 資料表：事件、AI 摘要、自選股、通知
+- [x] 資料表：自選股（migration `0005`）；通知以 webhook 推送（送出紀錄在 `webhook_deliveries`），站內通知中心暫不做
+- [ ] 資料表：事件、AI 摘要
 - [x] 公開端點（免登入、唯讀、每 IP 速率限制、Cache-Control）：
   - [x] 股票主檔搜尋：代號、名稱、市場（`/stocks`、`/stocks/{symbol}`）
   - [x] 批次收盤價：多個代號 × 日期區間（`/prices`，PFT 每天收盤後打一次）
@@ -48,10 +49,11 @@
   - [x] 市場動態、新聞、法人籌碼、重大訊息、個股走勢（`/market/overview`、`/news`、`/institutional`、`/announcements`、`/stocks/{symbol}/prices`）
   - [ ] 事件、AI 摘要
 - [x] 需 admin：資料來源、爬蟲（`/admin/crawlers`）
-- [ ] 需登入：自選股、通知；需 admin：AI 設定
+- [x] 需登入：自選股（`/me/watchlist`）、追蹤通知（`/me/webhooks`）
+- [ ] 需 admin：AI 設定
 - [ ] Hybrid Search：代號 / 名稱精確比對 + 語意搜尋（前端頂欄搜尋、⌘K）
 - [ ] 新聞向量化：跨來源事件歸併與去重
-- [ ] （選用）API key：給 PFT 等外部程式識別身分、放寬速率限制；唯讀（目前沿用 `API_KEY`：可免速率限制，但同一把也能呼叫管理匯入端點，不是唯讀，需分開）
+- [x] （選用）唯讀 API key：`PUBLIC_API_KEYS`（逗號分隔），只免除公開端點速率限制，不能呼叫管理 / 匯入端點；見 `docs/stockpulse-integration.md`
 - [ ] （選用）個人 API token：權限只到「自選股」，可撤銷；給 PFT 同步持股代號用（不收股數、金額）
 
 ## 前端
@@ -61,22 +63,23 @@
 - [x] 公開頁：首頁（市場動態）、股票列表、個股頁、法人籌碼、除權息行事曆、重大訊息、新聞列表；移除模板範例頁 projects / analytics / charts / dashboard
 - [ ] 公開頁：事件追蹤、AI 摘要
 - [x] 個股頁：收盤價走勢、除權息紀錄、三大法人、相關公告與新聞
-- [ ] 會員：自選股、追蹤通知設定（含 webhook 管理：secret 只顯示一次、測試推送、送出紀錄、重新啟用）
+- [x] 會員：自選股頁（排序、移除）、個股頁「加入自選股」、追蹤通知設定（webhook：secret 只顯示一次、測試推送、送出紀錄、重新啟用）
 - [x] 管理後台：資料來源（排程、RSS、官方網址）、外部推送來源、爬蟲狀態 / 執行紀錄 / 收件紀錄
 - [ ] 管理後台：AI 摘要設定
 - [x] 前端改接真實後端（`VITE_API_MOCK=false`），mock 補上新端點
 
 ## 會員通知
 
-- [ ] 自選股完成後，在公告、新聞事件、法人資料寫入處呼叫 `dispatch(..., user_ids=追蹤者)`
-- [ ] `docs/webhooks.md` 補上各事件的 `data` 欄位
+- [x] 公告、新聞、三大法人、公司行動寫入時對追蹤者推送（`backend/src/notify.py`，由 importers 呼叫；只對新增資料，重複匯入不重送）
+- [x] `docs/webhooks.md` 補上各事件的 `data` 欄位（新增事件 `news.created`、`corporate_action.created`）
+- [ ] 新聞事件歸併完成後，觸發 `news_event.created`
 
 ## 合規
 
 - [ ] 全站移除「建議買進 / 賣出」、目標價、評等等字眼；AI 摘要提示詞禁止產出買賣建議
 - [x] 頁尾免責聲明與資料來源
 - [ ] AI 摘要區免責聲明、標明原始來源（AI 摘要完成後）
-- [ ] 不接收任何使用者的持股數量或金額（與 PFT 串接時亦同）
+- [x] 不接收任何使用者的持股數量或金額（自選股只記代號與順序；與 PFT 串接時亦同）
 
 ## 與 PFT 串接
 
@@ -91,7 +94,8 @@ StockPulse 這邊要做的（上方各節已列入，這裡彙整）：
 - [x] 個股頁網址定案：`/stocks/{symbol}`（PFT 持股頁會連過來）
 - [x] `docs/stockpulse-integration.md`：端點、欄位、錯誤格式、速率限制（與 PFT 的同名文件對應）
 - [x] docker-compose 加具名網路 `stockpulse`；PFT 以 `http://stockpulse-api:8000` 連線（網路別名，避免與 PFT 自己的 `api` 服務同名衝突；PFT 的 TODO 需同步）
-- [ ] （選用）唯讀 API key；（選用）只限自選股的個人 API token
+- [x] （選用）唯讀 API key（`PUBLIC_API_KEYS`）
+- [ ] （選用）只限自選股的個人 API token
 
 注意：
 
@@ -101,11 +105,11 @@ StockPulse 這邊要做的（上方各節已列入，這裡彙整）：
 
 ## 驗證
 
-- [x] 未登入可瀏覽所有公開頁；未登入進需登入頁導向登入（前端測試；自選股完成後補）
+- [x] 未登入可瀏覽所有公開頁；未登入進需登入頁（自選股、追蹤通知、設定）導向登入（前端測試）
 - [x] 一般會員進不了 `/admin`（前後端都擋，有測試）
 - [x] 公開端點的金額欄位全為字串、日期格式正確（PFT 依賴；Decimal 一律輸出定點字串）
 - [ ] 事件歸併與搜尋結果抽查
-- [x] 前端 typecheck / lint / test / build、後端單元與整合測試通過（2026-12-14）
+- [x] 前端 typecheck / lint / test / build、後端單元與整合測試通過（2026-12-21）
 - [ ] 第一次接上真實官方 API 後核對：櫃買部分端點（三大法人、除權息、重大訊息）的欄位名稱無法事先驗證，解析器以關鍵字比對；若失敗，爬蟲狀態會列出實際欄位
 
 ## 優化待辦（自動檢查）
@@ -116,13 +120,14 @@ StockPulse 這邊要做的（上方各節已列入，這裡彙整）：
 
 ### 優化
 
-- [ ] **登入／註冊無暴力破解防護**：`backend/src/api/auth.py:28-63` 的 login / register 沒有速率限制或失敗鎖定（上方「後端 API」的速率限制只涵蓋公開端點）。建議：依 IP + 帳號限制嘗試次數、連續失敗延遲；取得真實 IP 需在 `backend/docker/Dockerfile` 的 uvicorn 加 `--proxy-headers --forwarded-allow-ips`（nginx 已送 X-Forwarded-For）。優先度：高｜加入：2026-12-13
-- [ ] **前端 token 存 localStorage、nginx 無安全標頭**：`frontend/src/features/auth/store.ts:1-29`、`frontend/docker/nginx.conf.template`。建議：nginx 加 `Content-Security-Policy`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`frame-ancestors`；長期改 httpOnly cookie（store.ts 註解已提）。優先度：中｜加入：2026-12-13
-- [ ] **/health 公開且洩漏內部資訊**：`backend/src/api/health.py:15-52`（`main.py:57` 未加權限）回傳 extension 版本、索引名稱、Embedding 模型；`deep=true` 任何人都能觸發對 Embedding 服務的請求。建議：公開版只回 `status`，詳細 checks 與 deep 限 admin 或 X-API-Key。優先度：中｜加入：2026-12-13
-- [ ] **Webhook 送出有 DNS rebinding 空窗**：`backend/src/webhooks/urls.py:19-49` 先解析檢查，`outbound.py:90-93` 由 httpx 再解析一次連線。建議：以檢查過的 IP 連線（自訂 transport，保留 Host / SNI），或在 transport 層檢查實際連線位址。優先度：中｜加入：2026-12-13
-- [ ] **改密碼後舊 JWT 仍有效（最長 7 天）**：`backend/src/api/auth.py:71-78`、`backend/src/auth.py:43-49`。建議：users 加 `token_version`（或 `password_changed_at`），token 帶版本，`api/deps.py:_load_user` 比對；也可用於強制登出。優先度：中｜加入：2026-12-13
-- [ ] **測試推送無頻率限制、每次新建 httpx client**：`backend/src/api/webhooks.py:49-52, 118-143`。建議：每個 webhook 限制每分鐘次數；改用 lifespan 建立、放在 `app.state` 的共用 client（worker 也共用）。優先度：中｜加入：2026-12-13
-- [ ] **送出 / 收件紀錄無保存期限**：`webhook_deliveries`、`inbound_events`（`backend/src/models.py:93-136`）會持續增長。建議：worker 定期刪除 N 天前的 success / failed 紀錄（新增設定如 `WEBHOOK_DELIVERY_RETENTION_DAYS`）。優先度：中｜加入：2026-12-13
+- [x] **登入／註冊無暴力破解防護**（已加 `backend/src/api/throttle.py`：同 IP + 帳號 / 同 IP / 同帳號的失敗上限，註冊每 IP 每小時上限，改密碼同樣限制；設定見 `[AUTH]`）：`backend/src/api/auth.py:28-63` 的 login / register 沒有速率限制或失敗鎖定（上方「後端 API」的速率限制只涵蓋公開端點）。建議：依 IP + 帳號限制嘗試次數、連續失敗延遲；取得真實 IP 需在 `backend/docker/Dockerfile` 的 uvicorn 加 `--proxy-headers --forwarded-allow-ips`（nginx 已送 X-Forwarded-For）。優先度：高｜加入：2026-12-13
+- [x] **nginx 無安全標頭**（已加 `frontend/docker/security-headers.conf`：CSP、nosniff、X-Frame-Options、Referrer-Policy、Permissions-Policy；以 headless Chromium 確認各頁無 CSP 違規）
+- [ ] **前端 token 存 localStorage**：`frontend/src/features/auth/store.ts:1-29`。CSP 已降低 XSS 風險；長期改 httpOnly cookie（store.ts 註解已提，需後端改發 cookie 並加 CSRF 防護）。優先度：中｜加入：2026-12-13
+- [x] **/health 公開且洩漏內部資訊**（已改：訪客只回 `status`，詳細 checks 與 `deep` 限管理員或 `API_KEY`）：`backend/src/api/health.py:15-52`（`main.py:57` 未加權限）回傳 extension 版本、索引名稱、Embedding 模型；`deep=true` 任何人都能觸發對 Embedding 服務的請求。建議：公開版只回 `status`，詳細 checks 與 deep 限 admin 或 X-API-Key。優先度：中｜加入：2026-12-13
+- [x] **Webhook 送出有 DNS rebinding 空窗**（已加 `backend/src/webhooks/transport.py`：連到檢查過的 IP，保留 Host / SNI）：`backend/src/webhooks/urls.py:19-49` 先解析檢查，`outbound.py:90-93` 由 httpx 再解析一次連線。建議：以檢查過的 IP 連線（自訂 transport，保留 Host / SNI），或在 transport 層檢查實際連線位址。優先度：中｜加入：2026-12-13
+- [x] **改密碼後舊 JWT 仍有效（最長 7 天）**（已加 `users.token_version`，migration `0006`；改密碼回傳新 token，其他裝置登出；`create_admin` 重設密碼也會讓舊 token 失效）：`backend/src/api/auth.py:71-78`、`backend/src/auth.py:43-49`。建議：users 加 `token_version`（或 `password_changed_at`），token 帶版本，`api/deps.py:_load_user` 比對；也可用於強制登出。優先度：中｜加入：2026-12-13
+- [x] **測試推送無頻率限制、每次新建 httpx client**（已改：每個 webhook 每分鐘 `WEBHOOK_TEST_PER_MINUTE` 次；lifespan 建立共用 client，worker 共用）：`backend/src/api/webhooks.py:49-52, 118-143`。建議：每個 webhook 限制每分鐘次數；改用 lifespan 建立、放在 `app.state` 的共用 client（worker 也共用）。優先度：中｜加入：2026-12-13
+- [x] **送出 / 收件紀錄無保存期限**（已加 `WEBHOOK_DELIVERY_RETENTION_DAYS`、`INBOUND_EVENT_RETENTION_DAYS`，預設 30 天，worker 每小時清除）：`webhook_deliveries`、`inbound_events`（`backend/src/models.py:93-136`）會持續增長。建議：worker 定期刪除 N 天前的 success / failed 紀錄（新增設定如 `WEBHOOK_DELIVERY_RETENTION_DAYS`）。優先度：中｜加入：2026-12-13
 - [ ] **inbound `document.upsert` 刪除舊文件用不到索引**：`backend/src/webhooks/inbound.py:42-43` 以 `metadata->>'external_id'` 等值比對，GIN 索引 `ix_documents_metadata` 無法使用。建議：改 `Document.metadata_.contains({'external_id': ...})`（`@>`），或加 `(source, (metadata->>'external_id'))` 運算式索引。優先度：低｜加入：2026-12-13
 - [ ] **文件列表 chunk 數子查詢掃全部 chunks**：`backend/src/api/documents.py:43-48` 對整張 chunks GROUP BY。建議：先取當頁文件 id 再計數（或 correlated subquery）。模板端點，若之後移除可略。優先度：低｜加入：2026-12-13
 - [ ] **後端依賴未固定版本**：`backend/requirements.txt` 全為 `>=`（檔頭自述「建議固定版本」）。建議：用 pip-tools / uv 產生鎖定檔，Docker build 依鎖定檔安裝。優先度：低｜加入：2026-12-13
@@ -147,7 +152,7 @@ StockPulse 這邊要做的（上方各節已列入，這裡彙整）：
 
 ### 推薦實作功能
 
-- [ ] **設定頁加「變更密碼」**：後端已有 `POST /auth/change-password`（`backend/src/api/auth.py:71`），`frontend/src/pages/settings.tsx` 沒有對應 UI。優先度：中｜加入：2026-12-13
+- [ ] **設定頁加「變更密碼」**：後端已有 `POST /auth/change-password`（成功時回傳新 token，前端需以回傳的 session 取代目前 token）（`backend/src/api/auth.py:71`），`frontend/src/pages/settings.tsx` 沒有對應 UI。優先度：中｜加入：2026-12-13
 - [ ] **管理後台使用者管理**：列表、停用、改角色、重設密碼（目前只能用 `scripts/create_admin` 或直接改 DB）。可併入上方「前端 → 管理後台」。優先度：中｜加入：2026-12-13
 - [ ] **忘記密碼 / Email 驗證**：註冊不驗證 Email，一般會員忘記密碼無法自助重設（需寄信設定）。優先度：低｜加入：2026-12-13
 - [ ] **前端追蹤 token 到期**：`expires_in` 在 `frontend/src/api/adapters.ts:39-44` 被忽略。建議：記錄到期時間，到期前提示或自動登出，避免操作到一半才 401。優先度：低｜加入：2026-12-13
