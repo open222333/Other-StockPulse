@@ -91,7 +91,7 @@ CRAWLER_RESPECT_ROBOTS=true
 CRAWLER_RUN_RETENTION_DAYS=90
 
 [PUBLIC]
-; 公開端點每個 IP 每分鐘請求上限；0 = 不限制（帶正確 X-API-Key 不受限制）
+; 公開端點每個 IP 每分鐘請求上限；0 = 不限制（帶唯讀 API key 或 API_KEY 不受限制）
 PUBLIC_RATE_LIMIT_PER_MINUTE=120
 ; 公開端點回應的 Cache-Control max-age（秒）
 PUBLIC_CACHE_SECONDS=60

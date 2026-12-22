@@ -73,6 +73,9 @@ CRAWLER_RUN_RETENTION_DAYS = get_int('CRAWLER', 'CRAWLER_RUN_RETENTION_DAYS', 90
 # ── 公開端點 ──
 PUBLIC_RATE_LIMIT_PER_MINUTE = get_int('PUBLIC', 'PUBLIC_RATE_LIMIT_PER_MINUTE', 120)  # 每個 IP；0 = 不限制
 PUBLIC_CACHE_SECONDS = get_int('PUBLIC', 'PUBLIC_CACHE_SECONDS', 60)                   # Cache-Control max-age
+# 唯讀 API key（逗號分隔，可多把）：只免除公開端點的速率限制，不能呼叫管理 / 匯入端點。給 PFT 等外部程式用。
+# 可寫成「名稱:金鑰」方便辨識，例如 pft:xxxx；比對時用整段字串
+PUBLIC_API_KEYS = [k.strip() for k in get_setting('PUBLIC', 'PUBLIC_API_KEYS', '').split(',') if k.strip()]
 
 # ── 會員 ──
 WATCHLIST_MAX = get_int('MEMBER', 'WATCHLIST_MAX', 100)   # 每位會員自選股上限

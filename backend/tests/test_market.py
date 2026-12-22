@@ -240,3 +240,21 @@ async def test_scheduler_follows_settings(client):
     finally:
         sched.shutdown()
         app.state.scheduler = None
+
+
+async def test_read_only_api_key(anon, client, monkeypatch):
+    from src import settings
+    await run(client, 'stocks')
+    monkeypatch.setattr(settings, 'PUBLIC_RATE_LIMIT_PER_MINUTE', 2)
+    monkeypatch.setattr(settings, 'PUBLIC_API_KEYS', ['pft:read-key', 'other'])
+    for _ in range(2):
+        assert (await anon.get(f'{API}/stocks')).status_code == 200
+    assert (await anon.get(f'{API}/stocks')).status_code == 429
+    assert (await anon.get(f'{API}/stocks', headers={'X-API-Key': 'wrong'})).status_code == 429
+    for _ in range(5):                                   # 唯讀金鑰不受速率限制
+        assert (await anon.get(f'{API}/stocks', headers={'X-API-Key': 'pft:read-key'})).status_code == 200
+    # 唯讀金鑰不能呼叫管理 / 匯入端點
+    r = await anon.get(f'{API}/documents', headers={'X-API-Key': 'pft:read-key'})
+    assert r.status_code == 401
+    r = await anon.get(f'{API}/admin/crawlers', headers={'X-API-Key': 'pft:read-key'})
+    assert r.status_code == 401

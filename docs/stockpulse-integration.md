@@ -38,7 +38,9 @@ networks:
 ## 速率限制與 API key
 
 - 公開端點免登入，每個 IP 每分鐘 120 次（`PUBLIC_RATE_LIMIT_PER_MINUTE`），回應帶 `Cache-Control: public, max-age=60`
-- StockPulse 設定了 `API_KEY` 時，請求帶 `X-API-Key: <key>` 不受速率限制（建議 PFT 使用）
+- 請求帶 `X-API-Key: <key>` 不受速率限制。給 PFT 請用**唯讀金鑰**：在 StockPulse 的 `.env` 設 `PUBLIC_API_KEYS`（逗號分隔，可多把，例如 `pft:<openssl rand -hex 24>`），整段字串就是金鑰
+- 唯讀金鑰只對公開端點有效，不能呼叫管理 / 匯入端點；管理用的 `API_KEY` 也能免速率限制，但權限過大，不要放在 PFT
+- 金鑰外洩時，從 `PUBLIC_API_KEYS` 移除並重啟 API 即失效
 
 ## 端點
 
