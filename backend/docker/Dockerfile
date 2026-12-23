@@ -5,9 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# 先安裝依賴（利用 layer cache）
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# 先安裝依賴（利用 layer cache）；依鎖定檔安裝，每次建置版本一致
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock
 
 COPY . .
 

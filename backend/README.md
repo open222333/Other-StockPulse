@@ -66,7 +66,8 @@ Template-PythonVectorAPI/
 │   └── seed_demo.py              # Demo 資料（is_demo = true）
 ├── tests/                        # 單元測試 + 整合測試（需 PostgreSQL）
 ├── alembic.ini
-├── requirements.txt
+├── requirements.txt              # 直接依賴（最低版本）
+├── requirements.lock             # 鎖定版本（Docker、CI 安裝用；uv pip compile 產生）
 ├── requirements-test.txt
 └── pytest.ini
 ```

@@ -70,7 +70,7 @@ docker compose up -d db
 # 後端
 cd backend
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-test.txt
+pip install -r requirements.lock -r requirements-test.txt   # 依鎖定檔安裝（與 Docker、CI 相同）
 export POSTGRES_HOST=localhost POSTGRES_PASSWORD=change-me
 alembic upgrade head
 uvicorn src.main:app --reload                            # http://localhost:8000/docs
@@ -82,6 +82,16 @@ npm run dev                                              # /api 由 Vite 轉到 
 ```
 
 前端在後端 API 完成前可用 mock 資料開發：`frontend/.env.development` 的 `VITE_API_MOCK=true`。
+
+提交前的檢查（GitHub Actions `.github/workflows/ci.yml` 也會跑）：
+
+```bash
+cd frontend && npm run typecheck && npm run lint && npm test && npm run build
+cd backend && pytest                                     # 整合測試需 TEST_DATABASE_URL（見 backend/tests/conftest.py）
+sh scripts/check-compliance.sh                           # 檢查投資建議用語（詞彙清單見腳本）
+```
+
+後端新增或升級依賴：改 `backend/requirements.txt` 後執行 `uv pip compile --universal --python-version 3.13 requirements.txt -o requirements.lock`。
 
 ## 資料匯入（爬蟲）
 
