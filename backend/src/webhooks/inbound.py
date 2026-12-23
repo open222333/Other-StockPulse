@@ -44,7 +44,8 @@ async def document_upsert(session: AsyncSession, provider: EmbeddingProvider, so
         raise ValueError(e.errors(include_url=False, include_context=False)) from None
     src_name = f'inbound:{source.name}'
     removed = (await session.execute(delete(Document).where(
-        Document.source == src_name, Document.metadata_['external_id'].astext == item.external_id))).rowcount
+        # @>（contains）可使用 metadata 的 GIN 索引；->> 等值比對用不到
+        Document.source == src_name, Document.metadata_.contains({'external_id': item.external_id})))).rowcount
     doc = await ingest_document(session, provider, content=item.content, title=item.title, source=src_name,
                                 metadata={**item.metadata, 'external_id': item.external_id})
     return {'document_id': doc.id, 'replaced': bool(removed)}

@@ -1,7 +1,8 @@
-import { ChevronRight, LogIn, LogOut, Menu, Monitor, Moon, Search, Settings, Sun } from 'lucide-react'
+import { ChevronRight, LogIn, LogOut, Menu, Search, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useLocation, useMatches, useNavigate } from 'react-router'
 
+import { THEME_OPTIONS } from '@/components/theme-options'
 import { useTheme } from '@/components/theme-provider'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -52,7 +53,6 @@ export function Topbar({ onOpenCommand }: { onOpenCommand: () => void }) {
   const logout = useLogout()
   const navigate = useNavigate()
   const location = useLocation()
-  const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor
 
   return (
     <header className="bg-background/95 supports-[backdrop-filter]:bg-background/70 sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b px-4 backdrop-blur">
@@ -82,19 +82,15 @@ export function Topbar({ onOpenCommand }: { onOpenCommand: () => void }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label="主題">
-              <ThemeIcon />
+              {THEME_OPTIONS.map((o) => o.value === theme && <o.icon key={o.value} />)}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setTheme('light')}>
-              <Sun /> 淺色
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setTheme('dark')}>
-              <Moon /> 深色
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setTheme('system')}>
-              <Monitor /> 跟隨系統
-            </DropdownMenuItem>
+            {THEME_OPTIONS.map((o) => (
+              <DropdownMenuItem key={o.value} onClick={() => setTheme(o.value)}>
+                <o.icon /> {o.label}
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
         {isGuest ? (

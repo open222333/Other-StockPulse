@@ -1,7 +1,8 @@
-import { Building2, Lock, LogIn, LogOut, Monitor, Moon, Sun } from 'lucide-react'
+import { Building2, Lock, LogIn, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
+import { THEME_OPTIONS } from '@/components/theme-options'
 import { useTheme } from '@/components/theme-provider'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { visibleNav } from '@/config/nav'
@@ -63,15 +64,11 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
           </CommandGroup>
         ))}
         <CommandGroup heading="主題">
-          <CommandItem onSelect={run(() => setTheme('light'))}>
-            <Sun /> 淺色
-          </CommandItem>
-          <CommandItem onSelect={run(() => setTheme('dark'))}>
-            <Moon /> 深色
-          </CommandItem>
-          <CommandItem onSelect={run(() => setTheme('system'))}>
-            <Monitor /> 跟隨系統
-          </CommandItem>
+          {THEME_OPTIONS.map((o) => (
+            <CommandItem key={o.value} onSelect={run(() => setTheme(o.value))}>
+              <o.icon /> {o.label}
+            </CommandItem>
+          ))}
         </CommandGroup>
         <CommandGroup heading="帳號">
           {isGuest ? (

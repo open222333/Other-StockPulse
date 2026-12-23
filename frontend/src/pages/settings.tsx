@@ -1,5 +1,6 @@
 import type * as React from 'react'
 import { PageHeader } from '@/components/common/page-header'
+import { THEME_OPTIONS } from '@/components/theme-options'
 import { useTheme, type Theme } from '@/components/theme-provider'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -49,9 +50,11 @@ export function SettingsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="light">淺色</SelectItem>
-                <SelectItem value="dark">深色</SelectItem>
-                <SelectItem value="system">跟隨系統</SelectItem>
+                {THEME_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </CardContent>

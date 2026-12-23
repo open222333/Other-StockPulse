@@ -20,6 +20,12 @@ async def test_document_crud(client):
     ids = await _seed(client)
     r = await client.get('/api/v1/documents')
     assert r.json()['total'] == 3                       # 'other' workspace 不列入
+    body = r.json()
+    assert body['page'] == 1 and all(d['chunk_count'] == 1 for d in body['items'])
+    page2 = (await client.get('/api/v1/documents', params={'page_size': 2, 'page': 2})).json()
+    assert page2['total'] == 3 and len(page2['items']) == 1
+    r404 = await client.get('/api/v1/documents/doc_nope')
+    assert r404.status_code == 404 and r404.json()['detail'] == '找不到文件'
     r = await client.get(f'/api/v1/documents/{ids[0]}')
     assert r.json()['chunks'][0]['content'].startswith('使用者偏好')
     assert (await client.delete(f'/api/v1/documents/{ids[0]}')).status_code == 204

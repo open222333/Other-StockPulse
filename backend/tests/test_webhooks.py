@@ -104,7 +104,7 @@ async def test_test_ping_is_signed(anon, receiver):
     hook = (await anon.get('/api/v1/me/webhooks', headers=h)).json()[0]
     assert hook['consecutive_failures'] == 0 and hook['is_active']
     deliveries = (await anon.get(f"/api/v1/me/webhooks/{created['id']}/deliveries", headers=h)).json()
-    assert [d['status'] for d in deliveries] == ['failed', 'success']
+    assert deliveries['total'] == 2 and [d['status'] for d in deliveries['items']] == ['failed', 'success']
 
 
 async def _setup_hooks(anon):

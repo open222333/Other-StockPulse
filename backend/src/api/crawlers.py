@@ -2,13 +2,13 @@
 import asyncio
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import require_role
-from src.api.market import paginate
+from src.api.common import paginate
 from src.db import get_session
 from src.market.jobs import JOBS, ensure_jobs, run_job
 from src.market.scheduler import parse_cron
@@ -41,7 +41,7 @@ def _out(row: CrawlerJob, last: CrawlerRun | None, scheduler) -> CrawlerJobOut:
 
 async def _get(session: AsyncSession, name: str) -> CrawlerJob:
     if name not in JOBS:
-        raise HTTPException(404, f'找不到工作 {name}')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f'找不到工作 {name}')
     row = await session.get(CrawlerJob, name)
     if row is None:
         await ensure_jobs(session)
@@ -65,7 +65,7 @@ async def update_job(name: str, body: CrawlerJobPatch, request: Request,
         try:
             parse_cron(body.schedule.strip())
         except ValueError as e:
-            raise HTTPException(422, f'排程格式錯誤：{e}') from None
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'排程格式錯誤：{e}') from None
         row.schedule = body.schedule.strip()
     if body.enabled is not None:
         row.enabled = body.enabled
@@ -75,14 +75,14 @@ async def update_job(name: str, body: CrawlerJobPatch, request: Request,
             try:
                 feeds = _feeds.validate_python(config.get('feeds') or [])
             except ValidationError as e:
-                raise HTTPException(422, f'新聞來源格式錯誤：{e.errors(include_url=False)[0]["msg"]}') from None
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'新聞來源格式錯誤：{e.errors(include_url=False)[0]["msg"]}') from None
             if len({f.name for f in feeds}) != len(feeds):
-                raise HTTPException(422, '新聞來源名稱不可重複')
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, '新聞來源名稱不可重複')
             config['feeds'] = [{'name': f.name, 'url': str(f.url)} for f in feeds]
         urls = config.get('urls')
         if urls is not None and (not isinstance(urls, dict) or not all(
                 isinstance(v, str) and v.startswith('https://') for v in urls.values())):
-            raise HTTPException(422, 'urls 需為 {"TWSE": "https://...", "TPEX": "https://..."}')
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, 'urls 需為 {"TWSE": "https://...", "TPEX": "https://..."}')
         row.config = config
     row.updated_at = datetime.now(UTC)
     await session.commit()

@@ -29,11 +29,6 @@ class DocumentOut(BaseModel):
     chunks: list[ChunkOut] | None = None
 
 
-class DocumentList(BaseModel):
-    items: list[DocumentOut]
-    total: int
-
-
 class SearchFilters(BaseModel):
     workspace_id: str = 'default'
     source: list[str] | None = None

@@ -234,7 +234,7 @@ app.post('/stockpulse-hook', express.raw({ type: 'application/json' }), (req, re
 
 ### 管理 API
 
-都需登入，只能操作自己的 webhook（別人的回 404）。
+列表回應格式為 `{items, total, page, page_size}`。都需登入，只能操作自己的 webhook（別人的回 404）。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
@@ -245,7 +245,7 @@ app.post('/stockpulse-hook', express.raw({ type: 'application/json' }), (req, re
 | `DELETE` | `/me/webhooks/{id}` | 刪除（連同送出紀錄） |
 | `POST` | `/me/webhooks/{id}/rotate-secret` | 重設 secret，舊的立即失效 |
 | `POST` | `/me/webhooks/{id}/test` | 立即送一次 `ping` |
-| `GET` | `/me/webhooks/{id}/deliveries` | 最近的送出紀錄（`limit` 最多 200） |
+| `GET` | `/me/webhooks/{id}/deliveries` | 送出紀錄，新的在前（分頁：`page`、`page_size` 最多 200） |
 
 ## 外部推送（inbound）
 
@@ -379,12 +379,12 @@ curl -X POST "http://localhost:8080/api/v1/webhooks/inbound/src_1a2b3c4d5e6f7a8b
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | `GET` | `/admin/inbound-sources/types` | 支援的資料類型 |
-| `GET` | `/admin/inbound-sources` | 列出來源 |
+| `GET` | `/admin/inbound-sources` | 列出來源（分頁） |
 | `POST` | `/admin/inbound-sources` | 建立：`name`、`allowed_types`；回傳 `secret` |
 | `PATCH` | `/admin/inbound-sources/{id}` | 修改 `allowed_types`、`is_active` |
 | `DELETE` | `/admin/inbound-sources/{id}` | 刪除（連同收件紀錄） |
 | `POST` | `/admin/inbound-sources/{id}/rotate-secret` | 重設 secret，舊的立即失效 |
-| `GET` | `/admin/inbound-sources/{id}/events` | 最近收到的推送與處理結果 |
+| `GET` | `/admin/inbound-sources/{id}/events` | 收到的推送與處理結果，新的在前（分頁） |
 
 ## 設定
 

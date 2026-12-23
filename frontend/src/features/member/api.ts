@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
+import { toPaginated } from '@/api/adapters'
 import { api } from '@/api/client'
 import { useSession } from '@/features/auth/session'
 import type { Market } from '@/features/market/types'
@@ -117,7 +118,8 @@ export const useWebhookEvents = () =>
 export const useDeliveries = (id: string | null) =>
   useQuery({
     queryKey: memberKeys.deliveries(id ?? ''),
-    queryFn: ({ signal }) => api.get<Delivery[]>(`${HOOKS}/${id}/deliveries`, { limit: 50 }, signal),
+    // 最近 50 筆
+    queryFn: async ({ signal }) => toPaginated<Delivery>(await api.get(`${HOOKS}/${id}/deliveries`, { page_size: 50 }, signal)).items,
     enabled: !!id,
   })
 

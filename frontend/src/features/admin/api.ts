@@ -131,7 +131,11 @@ export interface InboundEvent {
 const SOURCES = '/admin/inbound-sources'
 
 export const useInboundSources = () =>
-  useQuery({ queryKey: adminKeys.sources, queryFn: ({ signal }) => api.get<InboundSource[]>(SOURCES, undefined, signal) })
+  useQuery({
+    queryKey: adminKeys.sources,
+    // 來源數量少，一次取最多 200 筆
+    queryFn: async ({ signal }) => toPaginated<InboundSource>(await api.get(SOURCES, { page_size: 200 }, signal)).items,
+  })
 
 export const useInboundTypes = () =>
   useQuery({
@@ -143,7 +147,7 @@ export const useInboundTypes = () =>
 export const useInboundEvents = (id: string | null) =>
   useQuery({
     queryKey: adminKeys.events(id ?? ''),
-    queryFn: ({ signal }) => api.get<InboundEvent[]>(`${SOURCES}/${id}/events`, { limit: 50 }, signal),
+    queryFn: async ({ signal }) => toPaginated<InboundEvent>(await api.get(`${SOURCES}/${id}/events`, { page_size: 50 }, signal)).items,
     enabled: !!id,
   })
 

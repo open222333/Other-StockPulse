@@ -2,16 +2,18 @@
 from datetime import UTC, datetime
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import settings
 from src.api import throttle
+from src.api.common import PageQuery, PageSizeQuery, paginate, reveal_secret, validate_choices
+from src.api.common import rotate_secret as _rotate
 from src.api.deps import get_current_user
 from src.db import get_session
 from src.models import User, Webhook, WebhookDelivery, new_id
-from src.schemas import (DeliveryOut, WebhookCreated, WebhookEventInfo, WebhookIn, WebhookOut, WebhookPatch)
+from src.schemas import DeliveryOut, Page, WebhookCreated, WebhookEventInfo, WebhookIn, WebhookOut, WebhookPatch
 from src.webhooks import signing
 from src.webhooks.outbound import EVENTS, USER_AGENT, attempt, envelope
 from src.webhooks.transport import build_client
@@ -28,23 +30,20 @@ def out(h: Webhook) -> WebhookOut:
 
 
 def _check_events(events: list[str]) -> list[str]:
-    bad = [e for e in events if e not in EVENTS or e == 'ping']
-    if bad:
-        raise HTTPException(422, f'未知事件：{", ".join(bad)}')
-    return sorted(set(events))
+    return validate_choices(events, (e for e in EVENTS if e != 'ping'), '事件')
 
 
 async def _check_url(url: str) -> None:
     try:
         await check_url(url)
     except UnsafeURL as e:
-        raise HTTPException(422, str(e)) from None
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e)) from None
 
 
 async def _own(session: AsyncSession, user: User, hook_id: str) -> Webhook:
     h = await session.get(Webhook, hook_id)
     if h is None or h.user_id != user.id:          # 別人的也回 404，不透露是否存在
-        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Webhook not found')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, '找不到 webhook')
     return h
 
 
@@ -71,13 +70,13 @@ async def create_webhook(body: WebhookIn, user: User = Depends(get_current_user)
     """secret 只在這裡回傳一次，請立即保存。"""
     count = (await session.execute(select(func.count()).where(Webhook.user_id == user.id))).scalar_one()
     if count >= settings.WEBHOOK_MAX_PER_USER:
-        raise HTTPException(409, f'每位會員最多 {settings.WEBHOOK_MAX_PER_USER} 個 webhook')
+        raise HTTPException(status.HTTP_409_CONFLICT, f'每位會員最多 {settings.WEBHOOK_MAX_PER_USER} 個 webhook')
     await _check_url(str(body.url))
     h = Webhook(id=new_id('whk'), user_id=user.id, name=body.name, url=str(body.url),
                 events=_check_events(body.events), secret=signing.new_secret(), created_at=datetime.now(UTC))
     session.add(h)
     await session.commit()
-    return WebhookCreated(**out(h).model_dump(), secret=h.secret)
+    return reveal_secret(WebhookCreated, out(h), h.secret)
 
 
 @router.patch('/{hook_id}', response_model=WebhookOut)
@@ -111,9 +110,7 @@ async def rotate_secret(hook_id: str, user: User = Depends(get_current_user),
                         session: AsyncSession = Depends(get_session)):
     """產生新的 secret，舊的立即失效。"""
     h = await _own(session, user, hook_id)
-    h.secret = signing.new_secret()
-    await session.commit()
-    return WebhookCreated(**out(h).model_dump(), secret=h.secret)
+    return reveal_secret(WebhookCreated, out(h), await _rotate(session, h))
 
 
 @router.post('/{hook_id}/test', response_model=DeliveryOut)
@@ -148,11 +145,11 @@ async def send_test(hook_id: str, request: Request, user: User = Depends(get_cur
     return DeliveryOut.model_validate(d, from_attributes=True)
 
 
-@router.get('/{hook_id}/deliveries', response_model=list[DeliveryOut])
-async def list_deliveries(hook_id: str, limit: int = Query(50, ge=1, le=200),
+@router.get('/{hook_id}/deliveries', response_model=Page[DeliveryOut])
+async def list_deliveries(hook_id: str, page: int = PageQuery, page_size: int = PageSizeQuery,
                           user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """送出紀錄，新的在前。"""
     h = await _own(session, user, hook_id)
-    rows = (await session.execute(
-        select(WebhookDelivery).where(WebhookDelivery.webhook_id == h.id)
-        .order_by(WebhookDelivery.created_at.desc()).limit(limit))).scalars()
-    return [DeliveryOut.model_validate(d, from_attributes=True) for d in rows]
+    stmt = (select(WebhookDelivery).where(WebhookDelivery.webhook_id == h.id)
+            .order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id))
+    return await paginate(session, stmt, page, page_size, lambda r: DeliveryOut.model_validate(r[0], from_attributes=True))

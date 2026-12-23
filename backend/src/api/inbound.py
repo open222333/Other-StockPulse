@@ -3,19 +3,21 @@ import json
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import settings
+from src.api.common import (PageQuery, PageSizeQuery, get_or_404, paginate, reveal_secret, rotate_secret,
+                            validate_choices)
 from src.api.deps import get_provider, require_role
 from src.db import SessionLocal, get_session
 from src.embedding import EmbeddingProvider
 from src.models import InboundEvent, InboundSource, new_id
 from src.schemas import (InboundEventOut, InboundSourceCreated, InboundSourceIn, InboundSourceOut,
-                         InboundSourcePatch, InboundTypeInfo)
+                         InboundSourcePatch, InboundTypeInfo, Page)
 from src.webhooks import signing
 from src.webhooks.inbound import HANDLERS
 
@@ -36,10 +38,10 @@ async def receive(source_id: str, request: Request, provider: EmbeddingProvider 
     """
     length = request.headers.get('content-length')
     if length and length.isdigit() and int(length) > settings.INBOUND_MAX_BODY_BYTES:
-        raise _reject(413, 'body 太大')
+        raise _reject(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, 'body 太大')
     body = await request.body()
     if len(body) > settings.INBOUND_MAX_BODY_BYTES:
-        raise _reject(413, 'body 太大')
+        raise _reject(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, 'body 太大')
 
     async with SessionLocal() as session:
         source = await session.get(InboundSource, source_id)
@@ -49,22 +51,22 @@ async def receive(source_id: str, request: Request, provider: EmbeddingProvider 
             request.headers.get(signing.HEADER_SIGNATURE), tolerance=settings.INBOUND_TOLERANCE_SECONDS)
         if problem:
             logger.info('inbound 拒絕 source=%s reason=%s', source_id, problem)
-            raise _reject(401, '簽章驗證失敗')
+            raise _reject(status.HTTP_401_UNAUTHORIZED, '簽章驗證失敗')
 
         delivery_id = (request.headers.get(signing.HEADER_DELIVERY) or '').strip()
         if not delivery_id or len(delivery_id) > 100:
-            raise _reject(400, f'缺少 {signing.HEADER_DELIVERY}（1–100 字元，每次推送唯一）')
+            raise _reject(status.HTTP_400_BAD_REQUEST, f'缺少 {signing.HEADER_DELIVERY}（1–100 字元，每次推送唯一）')
         try:
             msg = json.loads(body)
         except ValueError:
-            raise _reject(400, 'body 不是 JSON') from None
+            raise _reject(status.HTTP_400_BAD_REQUEST, 'body 不是 JSON') from None
         if not isinstance(msg, dict) or not isinstance(msg.get('type'), str) or not isinstance(msg.get('data'), dict):
-            raise _reject(422, 'body 格式：{"type": "...", "data": {...}}')
+            raise _reject(status.HTTP_422_UNPROCESSABLE_ENTITY, 'body 格式：{"type": "...", "data": {...}}')
         type_ = msg['type']
         if type_ not in HANDLERS:
-            raise _reject(422, f'不支援的類型：{type_}（可用：{", ".join(HANDLERS)}）')
+            raise _reject(status.HTTP_422_UNPROCESSABLE_ENTITY, f'不支援的類型：{type_}（可用：{", ".join(HANDLERS)}）')
         if source.allowed_types and type_ not in source.allowed_types:
-            raise _reject(403, f'此來源不允許推送 {type_}')
+            raise _reject(status.HTTP_403_FORBIDDEN, f'此來源不允許推送 {type_}')
 
         existing = (await session.execute(select(InboundEvent).where(
             InboundEvent.source_id == source.id, InboundEvent.delivery_id == delivery_id))).scalar_one_or_none()
@@ -80,7 +82,7 @@ async def receive(source_id: str, request: Request, provider: EmbeddingProvider 
             await session.commit()                      # 先佔住 delivery id，避免同時重送處理兩次
         except IntegrityError:
             await session.rollback()
-            return JSONResponse({'detail': '同一個 delivery 正在處理中'}, status_code=409)
+            return JSONResponse({'detail': '同一個 delivery 正在處理中'}, status_code=status.HTTP_409_CONFLICT)
 
     fn, _ = HANDLERS[type_]
     async with SessionLocal() as work:
@@ -112,17 +114,11 @@ def _out(s: InboundSource) -> InboundSourceOut:
 
 
 def _check_types(types: list[str]) -> list[str]:
-    bad = [t for t in types if t not in HANDLERS]
-    if bad:
-        raise HTTPException(422, f'不支援的類型：{", ".join(bad)}')
-    return sorted(set(types))
+    return validate_choices(types, HANDLERS, '類型')
 
 
 async def _get(session: AsyncSession, source_id: str) -> InboundSource:
-    s = await session.get(InboundSource, source_id)
-    if s is None:
-        raise HTTPException(404, 'Source not found')
-    return s
+    return await get_or_404(session, InboundSource, source_id, '推送來源')
 
 
 @admin.get('/types', response_model=list[InboundTypeInfo])
@@ -130,13 +126,14 @@ async def list_types():
     return [InboundTypeInfo(type=k, description=d) for k, (_, d) in HANDLERS.items()]
 
 
-@admin.get('', response_model=list[InboundSourceOut])
-async def list_sources(session: AsyncSession = Depends(get_session)):
-    rows = (await session.execute(select(InboundSource).order_by(InboundSource.created_at))).scalars()
-    return [_out(s) for s in rows]
+@admin.get('', response_model=Page[InboundSourceOut])
+async def list_sources(page: int = PageQuery, page_size: int = PageSizeQuery,
+                       session: AsyncSession = Depends(get_session)):
+    stmt = select(InboundSource).order_by(InboundSource.created_at, InboundSource.id)
+    return await paginate(session, stmt, page, page_size, lambda r: _out(r[0]))
 
 
-@admin.post('', response_model=InboundSourceCreated, status_code=201)
+@admin.post('', response_model=InboundSourceCreated, status_code=status.HTTP_201_CREATED)
 async def create_source(body: InboundSourceIn, session: AsyncSession = Depends(get_session)):
     """secret 只在這裡回傳一次。"""
     s = InboundSource(id=new_id('src'), name=body.name, allowed_types=_check_types(body.allowed_types),
@@ -145,8 +142,8 @@ async def create_source(body: InboundSourceIn, session: AsyncSession = Depends(g
     try:
         await session.commit()
     except IntegrityError:
-        raise HTTPException(409, '名稱已存在') from None
-    return InboundSourceCreated(**_out(s).model_dump(), secret=s.secret)
+        raise HTTPException(status.HTTP_409_CONFLICT, '名稱已存在') from None
+    return reveal_secret(InboundSourceCreated, _out(s), s.secret)
 
 
 @admin.patch('/{source_id}', response_model=InboundSourceOut)
@@ -160,7 +157,7 @@ async def update_source(source_id: str, body: InboundSourcePatch, session: Async
     return _out(s)
 
 
-@admin.delete('/{source_id}', status_code=204)
+@admin.delete('/{source_id}', status_code=status.HTTP_204_NO_CONTENT)
 async def delete_source(source_id: str, session: AsyncSession = Depends(get_session)):
     await session.delete(await _get(session, source_id))
     await session.commit()
@@ -169,15 +166,15 @@ async def delete_source(source_id: str, session: AsyncSession = Depends(get_sess
 @admin.post('/{source_id}/rotate-secret', response_model=InboundSourceCreated)
 async def rotate_source_secret(source_id: str, session: AsyncSession = Depends(get_session)):
     s = await _get(session, source_id)
-    s.secret = signing.new_secret()
-    await session.commit()
-    return InboundSourceCreated(**_out(s).model_dump(), secret=s.secret)
+    return reveal_secret(InboundSourceCreated, _out(s), await rotate_secret(session, s))
 
 
-@admin.get('/{source_id}/events', response_model=list[InboundEventOut])
-async def list_source_events(source_id: str, limit: int = Query(50, ge=1, le=200),
+@admin.get('/{source_id}/events', response_model=Page[InboundEventOut])
+async def list_source_events(source_id: str, page: int = PageQuery, page_size: int = PageSizeQuery,
                              session: AsyncSession = Depends(get_session)):
+    """收件紀錄，新的在前。"""
     await _get(session, source_id)
-    rows = (await session.execute(select(InboundEvent).where(InboundEvent.source_id == source_id)
-                                  .order_by(InboundEvent.received_at.desc()).limit(limit))).scalars()
-    return [InboundEventOut.model_validate(e, from_attributes=True) for e in rows]
+    stmt = (select(InboundEvent).where(InboundEvent.source_id == source_id)
+            .order_by(InboundEvent.received_at.desc(), InboundEvent.id))
+    return await paginate(session, stmt, page, page_size,
+                          lambda r: InboundEventOut.model_validate(r[0], from_attributes=True))

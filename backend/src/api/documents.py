@@ -1,14 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from src.api.common import PageQuery, PageSizeQuery, paginate
 from src.api.deps import get_provider
 from src.db import get_session
 from src.embedding import EmbeddingError, EmbeddingProvider
 from src.ingest.pipeline import ingest_document
 from src.models import Chunk, Document
-from src.schemas import ChunkOut, DocumentIn, DocumentList, DocumentOut
+from src.schemas import ChunkOut, DocumentIn, DocumentOut, Page
 
 router = APIRouter(prefix='/documents', tags=['documents'])
 
@@ -30,23 +31,19 @@ async def create_document(body: DocumentIn, session: AsyncSession = Depends(get_
     except EmbeddingError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
     except ValueError as e:
-        raise HTTPException(422, str(e)) from e
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e)) from e
     return _out(doc, len(doc.chunks))
 
 
-@router.get('', response_model=DocumentList)
+@router.get('', response_model=Page[DocumentOut])
 async def list_documents(workspace_id: str = 'default', source: str | None = None,
-                         limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0),
+                         page: int = PageQuery, page_size: int = PageSizeQuery,
                          session: AsyncSession = Depends(get_session)):
     cond = [Document.workspace_id == workspace_id] + ([Document.source == source] if source else [])
-    total = (await session.execute(select(func.count()).select_from(Document).where(*cond))).scalar_one()
-    counts = select(Chunk.document_id, func.count().label('n')).group_by(Chunk.document_id).subquery()
-    rows = (await session.execute(
-        select(Document, func.coalesce(counts.c.n, 0))
-        .outerjoin(counts, counts.c.document_id == Document.id)
-        .where(*cond).order_by(Document.created_at.desc()).limit(limit).offset(offset)
-    )).all()
-    return DocumentList(items=[_out(d, n) for d, n in rows], total=total)
+    # 每份文件的 chunk 數：相關子查詢，只計算當頁的文件（不掃整張 chunks）
+    n_chunks = select(func.count()).where(Chunk.document_id == Document.id).correlate(Document).scalar_subquery()
+    stmt = select(Document, n_chunks).where(*cond).order_by(Document.created_at.desc(), Document.id)
+    return await paginate(session, stmt, page, page_size, lambda r: _out(r[0], r[1]))
 
 
 @router.get('/{doc_id}', response_model=DocumentOut)
@@ -55,7 +52,7 @@ async def get_document(doc_id: str, session: AsyncSession = Depends(get_session)
         select(Document).options(selectinload(Document.chunks)).where(Document.id == doc_id)
     )).scalar_one_or_none()
     if doc is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Document not found')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, '找不到文件')
     return _out(doc, len(doc.chunks), with_chunks=True)
 
 
@@ -65,4 +62,4 @@ async def delete_document(doc_id: str, session: AsyncSession = Depends(get_sessi
     result = await session.execute(delete(Document).where(Document.id == doc_id))
     await session.commit()
     if result.rowcount == 0:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Document not found')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, '找不到文件')

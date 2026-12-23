@@ -34,7 +34,7 @@ async def test_admin_only(anon, client):
     src = await make_source(client)
     assert src['secret'].startswith('whsec_') and src['endpoint'] == f"/api/v1/webhooks/inbound/{src['id']}"
     listed = (await client.get('/api/v1/admin/inbound-sources')).json()
-    assert 'secret' not in listed[0]
+    assert listed['total'] == 1 and 'secret' not in listed['items'][0]
     assert (await client.post('/api/v1/admin/inbound-sources', json={'name': 'my-crawler'})).status_code == 409
     assert (await client.post('/api/v1/admin/inbound-sources',
                               json={'name': 'x2', 'allowed_types': ['nope']})).status_code == 422
@@ -60,7 +60,7 @@ async def test_receive_document_and_dedupe(anon, client):
     docs = (await client.get('/api/v1/documents', params={'source': 'inbound:my-crawler'})).json()
     assert docs['total'] == 1 and docs['items'][0]['metadata']['external_id'] == 'news-001'
     events = (await client.get(f"/api/v1/admin/inbound-sources/{src['id']}/events")).json()
-    assert [e['delivery_id'] for e in events] == ['d-2', 'd-1']
+    assert events['total'] == 2 and [e['delivery_id'] for e in events['items']] == ['d-2', 'd-1']
 
 
 async def test_rejects_bad_requests(anon, client, monkeypatch):

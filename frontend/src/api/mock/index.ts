@@ -202,7 +202,7 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
   const sourceOut = ({ secret, ...s }: (typeof db.sources)[number]) => ({ ...s, secret_hint: `${secret.slice(0, 10)}…` })
   const newSecret = () => `whsec_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
   router.on('GET', '/admin/inbound-sources/types', () => json(db.inboundTypes))
-  router.on('GET', '/admin/inbound-sources', () => json(db.sources.map(sourceOut)))
+  router.on('GET', '/admin/inbound-sources', ({ query }) => page(db.sources.map(sourceOut), query, 50))
   router.on('POST', '/admin/inbound-sources', ({ body }) => {
     const { name, allowed_types = [] } = (body ?? {}) as { name: string; allowed_types?: string[] }
     if (!/^[a-z0-9][a-z0-9_-]{1,99}$/.test(name ?? '')) return error(422, '名稱格式不符')
@@ -318,8 +318,8 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
     ;(db.deliveries[h.id] ??= []).unshift(d)
     return json(d)
   })
-  router.on('GET', '/me/webhooks/:id/deliveries', ({ headers, params }) =>
-    ownHook(headers, params.id) ? json(db.deliveries[params.id] ?? []) : error(404, '找不到 webhook'),
+  router.on('GET', '/me/webhooks/:id/deliveries', ({ headers, params, query }) =>
+    ownHook(headers, params.id) ? page(db.deliveries[params.id] ?? [], query, 50) : error(404, '找不到 webhook'),
   )
 
   return async (input, init) => {

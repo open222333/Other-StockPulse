@@ -6,10 +6,11 @@
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from sqlalchemy import Select, and_, case, func, or_, select
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.common import paginate
 from src.api.public import public_endpoint
 from src.db import get_session
 from src.market.parse import TAIPEI
@@ -30,19 +31,13 @@ def today() -> date:
     return datetime.now(TAIPEI).date()
 
 
-async def paginate(session: AsyncSession, stmt: Select, page: int, page_size: int, convert) -> dict:
-    total = (await session.execute(select(func.count()).select_from(stmt.order_by(None).subquery()))).scalar_one()
-    rows = (await session.execute(stmt.limit(page_size).offset((page - 1) * page_size))).all()
-    return {'items': [convert(r) for r in rows], 'total': total, 'page': page, 'page_size': page_size}
-
-
 def _range(start: date | None, end: date | None, default_days: int, max_days: int) -> tuple[date, date]:
     end = end or today()
     start = start or end - timedelta(days=default_days)
     if start > end:
-        raise HTTPException(422, 'start 不可晚於 end')
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, 'start 不可晚於 end')
     if (end - start).days > max_days:
-        raise HTTPException(422, f'日期區間最多 {max_days} 天')
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'日期區間最多 {max_days} 天')
     return start, end
 
 
@@ -53,7 +48,7 @@ def _stock(s: Stock) -> StockOut:
 async def _get_stock(session: AsyncSession, symbol: str) -> Stock:
     s = await session.get(Stock, symbol.upper())
     if s is None:
-        raise HTTPException(404, f'找不到股票 {symbol.upper()}')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f'找不到股票 {symbol.upper()}')
     return s
 
 
@@ -108,14 +103,14 @@ def _parse_symbols(raw: str) -> list[tuple[str | None, str]]:
             continue
         market, _, symbol = part.rpartition(':')
         if market and market not in ('TWSE', 'TPEX'):
-            raise HTTPException(422, f'市場只能是 TWSE 或 TPEX：{part}')
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'市場只能是 TWSE 或 TPEX：{part}')
         if not symbol.isalnum() or not 4 <= len(symbol) <= 6:
-            raise HTTPException(422, f'代號格式錯誤：{part}')
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'代號格式錯誤：{part}')
         out.append((market or None, symbol))
     if not out:
-        raise HTTPException(422, 'symbols 不可為空')
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, 'symbols 不可為空')
     if len(out) > MAX_BATCH_SYMBOLS:
-        raise HTTPException(422, f'一次最多 {MAX_BATCH_SYMBOLS} 個代號')
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'一次最多 {MAX_BATCH_SYMBOLS} 個代號')
     return out
 
 
@@ -152,7 +147,7 @@ async def corporate_actions(start: date | None = Query(None, description='除權
     start = start or t - timedelta(days=30)
     end = end or t + timedelta(days=60)
     if start > end or (end - start).days > MAX_HISTORY_DAYS:
-        raise HTTPException(422, '日期區間錯誤')
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, '日期區間錯誤')
     stmt = (select(CorporateAction, Stock.short_name).join(Stock, Stock.symbol == CorporateAction.symbol)
             .where(CorporateAction.ex_date.between(start, end))
             .order_by(CorporateAction.ex_date, CorporateAction.symbol))
@@ -181,7 +176,7 @@ async def institutional(trade_date: date | None = Query(None, alias='date', desc
                         session: AsyncSession = Depends(get_session)):
     """指定 symbol 時回傳該股票最近的紀錄（不限日期，新到舊）；否則回傳某一交易日的全市場排行。"""
     if sort not in INST_SORT:
-        raise HTTPException(422, f'sort 只能是 {", ".join(sorted(INST_SORT))}')
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f'sort 只能是 {", ".join(sorted(INST_SORT))}')
     stmt = select(InstitutionalTrade, Stock.short_name).join(Stock, Stock.symbol == InstitutionalTrade.symbol)
     if symbol:
         stmt = stmt.where(InstitutionalTrade.symbol == symbol.upper())
