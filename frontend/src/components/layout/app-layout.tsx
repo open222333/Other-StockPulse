@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation } from 'react-router'
 
 import { env } from '@/config/env'
 import { fetchMe } from '@/features/auth/api'
+import { useSessionExpiry } from '@/features/auth/expiry'
 import { loginPath } from '@/features/auth/session'
 import { useAuth } from '@/features/auth/store'
 import { useHotkeys } from '@/hooks/use-hotkeys'
@@ -24,6 +25,7 @@ export function AppLayout() {
   const location = useLocation()
   const [commandOpen, setCommandOpen] = useState(false)
   useHotkeys({ 'mod+k': () => setCommandOpen((o) => !o) })
+  useSessionExpiry()
 
   // 進入時向後端確認登入狀態並更新使用者資料（401 會由 client 自動登出）
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: !!token, staleTime: 5 * 60_000 })

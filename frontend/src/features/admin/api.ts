@@ -173,3 +173,48 @@ export const useUpdateSource = () =>
 export const useRotateSource = () => useSourceMutation((id: string) => api.post<InboundSourceCreated>(`${SOURCES}/${id}/rotate-secret`))
 
 export const useDeleteSource = () => useSourceMutation((id: string) => api.delete(`${SOURCES}/${id}`), '已刪除')
+
+// ── 使用者管理 ──
+export interface AdminUser {
+  id: string
+  username: string
+  name: string
+  email: string | null
+  role: 'admin' | 'operator' | 'viewer'
+  is_active: boolean
+  created_at: string | null
+  last_login_at: string | null
+  watchlist_count: number
+  webhook_count: number
+}
+
+export type AdminUserQuery = Record<string, string | number | undefined>
+
+export const userKeys = {
+  list: (q: AdminUserQuery) => ['admin', 'users', q] as const,
+}
+
+export const useAdminUsers = (q: AdminUserQuery) =>
+  useQuery({
+    queryKey: userKeys.list(q),
+    queryFn: async ({ signal }) => toPaginated<AdminUser>(await api.get('/admin/users', q, signal)),
+    placeholderData: keepPreviousData,
+  })
+
+export function useUpdateUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: string; role?: AdminUser['role']; is_active?: boolean; name?: string }) =>
+      api.patch<AdminUser>(`/admin/users/${id}`, patch),
+    onSuccess: () => {
+      toast.success('已更新')
+      return qc.invalidateQueries({ queryKey: ['admin', 'users'] })
+    },
+  })
+}
+
+export const useResetPassword = () =>
+  useMutation({
+    mutationFn: ({ id, new_password }: { id: string; new_password?: string }) =>
+      api.post<{ temporary_password: string | null }>(`/admin/users/${id}/reset-password`, new_password ? { new_password } : {}),
+  })

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { env } from '@/config/env'
+import { useAuth } from '@/features/auth/store'
 import { renderApp } from '@/test/render'
 
 const signIn = async (username = 'admin', password = 'admin') => {
@@ -141,6 +142,63 @@ describe('member: watchlist & notifications', () => {
     expect(await within(log).findByText('ping')).toBeInTheDocument()
     expect(within(log).getByText('成功')).toBeInTheDocument()
   }, 20_000)
+})
+
+describe('account', () => {
+  it('changes the password from settings and keeps the session', async () => {
+    renderApp('/login?redirect=%2Fsettings')
+    await signIn('viewer', 'viewer')
+    await screen.findByText('變更密碼', undefined, { timeout: 8000 })
+    await userEvent.type(screen.getByLabelText('目前密碼'), 'wrong-one')
+    await userEvent.type(screen.getByLabelText('新密碼'), 'viewer-new-pass')
+    await userEvent.type(screen.getByLabelText('再輸入一次新密碼'), 'different')
+    await userEvent.click(screen.getByRole('button', { name: '更新密碼' }))
+    expect(await screen.findByText('兩次輸入的新密碼不一致')).toBeInTheDocument()
+    await userEvent.clear(screen.getByLabelText('再輸入一次新密碼'))
+    await userEvent.type(screen.getByLabelText('再輸入一次新密碼'), 'viewer-new-pass')
+    await userEvent.click(screen.getByRole('button', { name: '更新密碼' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('目前密碼不正確')
+    await userEvent.clear(screen.getByLabelText('目前密碼'))
+    await userEvent.type(screen.getByLabelText('目前密碼'), 'viewer')
+    await userEvent.click(screen.getByRole('button', { name: '更新密碼' }))
+    await waitFor(() => expect(screen.getByLabelText('目前密碼')).toHaveValue(''))
+    expect(useAuth.getState().token).toBeTruthy()
+    expect(useAuth.getState().expiresAt).toBeGreaterThan(Date.now())
+  }, 20_000)
+
+  it('logs out when the stored session has already expired', async () => {
+    localStorage.setItem(
+      'stockpulse:auth',
+      JSON.stringify({ state: { token: 'mock-token:viewer', user: null, expiresAt: Date.now() - 1000 }, version: 0 }),
+    )
+    await useAuth.persist.rehydrate()
+    const { router } = renderApp('/watchlist')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    expect(useAuth.getState().token).toBeNull()
+  })
+})
+
+describe('admin: users', () => {
+  it('lists users, changes a role, and resets a password', async () => {
+    renderApp('/login?redirect=%2Fadmin%2Fusers')
+    await signIn()
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'viewer 停用' })).toBeInTheDocument(), { timeout: 8000 })
+    // 自己的角色、啟用狀態不能改
+    expect(screen.getByRole('combobox', { name: 'admin 的角色' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'admin 停用' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('switch', { name: 'viewer 停用' }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'viewer 啟用' })).not.toBeChecked())
+    await userEvent.click(screen.getByRole('button', { name: /重設密碼/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '重設' }))
+    expect((await screen.findByTestId('temp-password')).textContent).toMatch(/^tmp-/)
+  }, 20_000)
+
+  it('hides the users page from members', async () => {
+    const { router } = renderApp('/login?redirect=%2Fadmin%2Fusers')
+    await signIn('viewer', 'viewer')
+    await waitFor(() => expect(router.state.location.pathname).not.toBe('/login'))
+    expect(screen.queryByRole('link', { name: '使用者' })).not.toBeInTheDocument()
+  })
 })
 
 describe('register', () => {

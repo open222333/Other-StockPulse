@@ -9,6 +9,7 @@ import {
   Settings,
   Star,
   TrendingUp,
+  UserCog,
   Users,
   Webhook,
   type LucideIcon,
@@ -58,6 +59,7 @@ export const NAV: NavGroup[] = [
     items: [
       { title: '爬蟲狀態', url: '/admin/crawlers', icon: Radar, roles: ['admin'] },
       { title: '外部推送', url: '/admin/inbound', icon: Webhook, roles: ['admin'] },
+      { title: '使用者', url: '/admin/users', icon: UserCog, roles: ['admin'] },
     ],
   },
   {

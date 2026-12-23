@@ -108,6 +108,11 @@ export const routes: RouteObject[] = [
             lazy: () => import('@/pages/admin/inbound').then((m) => ({ Component: m.InboundPage })),
             handle: { crumb: '外部推送' },
           },
+          {
+            path: 'users',
+            lazy: () => import('@/pages/admin/users').then((m) => ({ Component: m.AdminUsersPage })),
+            handle: { crumb: '使用者' },
+          },
         ],
       },
     ],

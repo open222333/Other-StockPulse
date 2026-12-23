@@ -234,12 +234,19 @@ curl -X POST localhost:8000/api/v1/documents -H 'Content-Type: application/json'
 | `POST /api/v1/auth/login` | 公開；帳號或 Email + 密碼，回 `{access_token, token_type, expires_in, user}` |
 | `POST /api/v1/auth/register` | 公開（`ALLOW_REGISTRATION=true`）；建立一般會員 `viewer` 並直接登入 |
 | `GET /api/v1/auth/me` | 需登入（`Authorization: Bearer <token>`） |
-| `POST /api/v1/auth/change-password` | 需登入 |
+| `POST /api/v1/auth/change-password` | 需登入；`{old_password, new_password}`，成功回傳新的 session（同 login），其他裝置的 token 失效 |
+| `/api/v1/me/watchlist`、`/api/v1/me/webhooks` | 需登入；自選股、追蹤通知（見 [../docs/webhooks.md](../docs/webhooks.md)） |
+| `GET /api/v1/admin/users` | 管理員；搜尋 `q`、篩選 `role` / `is_active`、分頁，含自選股與 webhook 數 |
+| `PATCH /api/v1/admin/users/{id}` | 管理員；改 `name`、`role`、`is_active`（不能停用或降級自己、至少保留一個啟用中的管理員） |
+| `POST /api/v1/admin/users/{id}/reset-password` | 管理員；`{new_password}`，留空則回傳只顯示一次的 `temporary_password`；對方既有 token 失效 |
 | `/api/v1/documents`、`/api/v1/search` | 管理員，或帶 `X-API-Key`（有設定 `API_KEY` 時，給爬蟲 / 腳本） |
-| `/api/v1/health` | 公開 |
+| `/api/v1/health` | 公開只回 `status`；管理員或 `API_KEY` 另回 `checks`，`deep=true` 才測 Embedding 連線 |
 
 - 角色：`admin`（管理後台）/ `operator`（保留給資料維運）/ `viewer`（一般會員）
 - 密碼以 Argon2 雜湊；token 為 JWT（HS256），角色每次以資料庫為準，停用帳號立即失效
+- token 帶 `users.token_version`：改密碼、管理員重設密碼、`create_admin` 重設時遞增，舊 token 全部失效
+- 登入 / 註冊 / 改密碼有失敗次數限制（`src/api/throttle.py`，設定在 `[AUTH]`），超過回 429 + `Retry-After`；計數存在行程記憶體，多台 API 時各自計算
+- 列表回應一律 `{items, total, page, page_size}`（`src/api/common.py` 的 `paginate`）
 - 路由依賴：`get_optional_user`（公開頁，可選登入）、`get_current_user`（需登入）、`require_role('admin')`
 - 第一個管理員：`python -m scripts.create_admin <帳號>`
 - 正式環境必須設定 `JWT_SECRET`

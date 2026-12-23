@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import select
 
 from src import settings
-from src.api import auth, crawlers, documents, health, inbound, market, search, watchlist, webhooks
+from src.api import auth, crawlers, documents, health, inbound, market, search, users, watchlist, webhooks
 from src.api.deps import require_admin_or_api_key
 from src.db import SessionLocal, engine
 from src.embedding import build_provider
@@ -74,6 +74,7 @@ app.include_router(documents.router, prefix='/api/v1', dependencies=admin_deps)
 app.include_router(search.router, prefix='/api/v1', dependencies=admin_deps)
 app.include_router(webhooks.router, prefix='/api/v1')
 app.include_router(watchlist.router, prefix='/api/v1')
+app.include_router(users.router, prefix='/api/v1')
 app.include_router(inbound.router, prefix='/api/v1')
 app.include_router(inbound.admin, prefix='/api/v1')
 app.include_router(health.router, prefix='/api/v1')

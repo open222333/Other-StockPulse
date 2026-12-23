@@ -9,7 +9,7 @@ import { addDays, taipeiToday } from '@/lib/format'
 
 import type { User } from '../types'
 
-export const USERS: (User & { password: string })[] = [
+export const USERS: (User & { password: string; is_active?: boolean })[] = [
   { id: 'u_1', username: 'admin', name: '系統管理員', email: 'admin@example.com', role: 'admin', password: 'admin' },
   { id: 'u_2', username: 'viewer', name: '一般會員', email: 'viewer@example.com', role: 'viewer', password: 'viewer' },
 ]
@@ -192,7 +192,7 @@ export function createDb(today = taipeiToday()) {
   ]
 
   return {
-    users: [...USERS],
+    users: USERS.map((u) => ({ ...u })), // 複製，避免測試間互相影響（改密碼、改角色）
     stocks: STOCKS,
     prices,
     actions,

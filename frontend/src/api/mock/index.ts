@@ -42,8 +42,8 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
     const { username, password } = (body ?? {}) as Record<string, string>
     const name = username?.trim().toLowerCase()
     const user = db.users.find((u) => (u.username === name || u.email === name) && u.password === password)
-    if (!user) return error(401, '帳號或密碼錯誤')
-    return json({ access_token: TOKEN_PREFIX + user.username, user: publicUser(user) })
+    if (!user || user.is_active === false) return error(401, '帳號或密碼錯誤')
+    return json({ access_token: TOKEN_PREFIX + user.username, expires_in: 7 * 86400, user: publicUser(user) })
   })
   router.on('POST', '/auth/register', ({ body }) => {
     const { username, password, email, name } = (body ?? {}) as Record<string, string | undefined>
@@ -55,7 +55,16 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
     }
     const user = { id: `u_${++db.seq}`, username, name: name || username, email: email?.toLowerCase(), role: 'viewer' as const, password }
     db.users.push(user)
-    return json({ access_token: TOKEN_PREFIX + user.username, user: publicUser(user) }, 201)
+    return json({ access_token: TOKEN_PREFIX + user.username, expires_in: 7 * 86400, user: publicUser(user) }, 201)
+  })
+  router.on('POST', '/auth/change-password', ({ headers, body }) => {
+    const user = currentUser(headers)
+    if (!user) return error(401, '未登入或登入已過期')
+    const { old_password, new_password } = (body ?? {}) as Record<string, string>
+    if (user.password !== old_password) return error(400, '目前密碼不正確')
+    if (!new_password || new_password.length < 8) return json({ detail: [{ loc: ['body', 'new_password'], msg: '至少 8 個字元' }] }, 422)
+    user.password = new_password
+    return json({ access_token: TOKEN_PREFIX + user.username, expires_in: 7 * 86400, user: publicUser(user) })
   })
   router.on('GET', '/auth/me', ({ headers }) => {
     const user = currentUser(headers)
@@ -228,7 +237,43 @@ export function createMockTransport({ latencyMs = 300, db = createDb(), publicRe
     s.secret = newSecret()
     return json({ ...sourceOut(s), secret: s.secret })
   })
-  router.on('GET', '/admin/inbound-sources/:id/events', ({ params }) => json(db.events[params.id] ?? []))
+  router.on('GET', '/admin/inbound-sources/:id/events', ({ params, query }) => page(db.events[params.id] ?? [], query, 50))
+
+  // ── 管理：使用者 ──
+  const adminUser = (u: (typeof db.users)[number]) => ({
+    ...publicUser(u),
+    email: u.email ?? null,
+    is_active: u.is_active !== false,
+    created_at: null,
+    last_login_at: null,
+    watchlist_count: db.watchlists[u.username]?.length ?? 0,
+    webhook_count: db.webhooks.filter((h) => h.owner === u.username).length,
+  })
+  router.on('GET', '/admin/users', ({ query }) => {
+    const q = query.get('q')?.toLowerCase()
+    const items = db.users
+      .filter((u) => !q || [u.username, u.name, u.email ?? ''].some((x) => x.toLowerCase().includes(q)))
+      .filter((u) => !query.get('role') || u.role === query.get('role'))
+      .filter((u) => !query.get('is_active') || String(u.is_active !== false) === query.get('is_active'))
+    return page(items.map(adminUser), query)
+  })
+  router.on('PATCH', '/admin/users/:id', ({ headers, params, body }) => {
+    const u = db.users.find((x) => x.id === params.id)
+    if (!u) return error(404, '找不到使用者')
+    const patch = (body ?? {}) as { role?: typeof u.role; is_active?: boolean; name?: string }
+    const self = currentUser(headers)?.id === u.id
+    if (self && ((patch.role && patch.role !== 'admin') || patch.is_active === false)) return error(409, '不能停用或降級自己的帳號')
+    Object.assign(u, patch)
+    return json(adminUser(u))
+  })
+  router.on('POST', '/admin/users/:id/reset-password', ({ headers, params, body }) => {
+    const u = db.users.find((x) => x.id === params.id)
+    if (!u) return error(404, '找不到使用者')
+    if (currentUser(headers)?.id === u.id) return error(409, '自己的密碼請到設定頁變更')
+    const chosen = (body as { new_password?: string } | undefined)?.new_password
+    u.password = chosen ?? `tmp-${Math.random().toString(36).slice(2, 12)}`
+    return json({ temporary_password: chosen ? null : u.password })
+  })
 
   // ── 會員：自選股 ──
   const me = (headers: Headers) => currentUser(headers)!.username

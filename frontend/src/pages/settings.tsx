@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { env } from '@/config/env'
 import { ROLE_LABELS } from '@/config/nav'
+import { ChangePasswordCard } from '@/features/auth/change-password-card'
 import { useAuth } from '@/features/auth/store'
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
@@ -24,7 +25,7 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme()
   return (
     <>
-      <PageHeader title="設定" description="個人資訊、外觀與連線資訊" />
+      <PageHeader title="設定" description="個人資訊、密碼、外觀與連線資訊" />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -38,6 +39,7 @@ export function SettingsPage() {
             <Row label="角色" value={<Badge variant="secondary">{user ? ROLE_LABELS[user.role] : '—'}</Badge>} />
           </CardContent>
         </Card>
+        <ChangePasswordCard />
         <Card>
           <CardHeader>
             <CardTitle>外觀</CardTitle>

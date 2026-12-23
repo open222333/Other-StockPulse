@@ -19,6 +19,11 @@ describe('adapters', () => {
     const b = toSession({ success: true, token: 't2', role: 'operator', refresh_token: 'r' }, 'bob')
     expect(b).toMatchObject({ token: 't2', refreshToken: 'r', user: { username: 'bob', role: 'operator' } })
     expect(() => toSession({}, 'x')).toThrow('token')
+    expect(b.expiresAt).toBeUndefined()
+    const before = Date.now()
+    const c = toSession({ access_token: 't3', expires_in: 60, user: { username: 'c' } }, 'c')
+    expect(c.expiresAt).toBeGreaterThanOrEqual(before + 60_000)
+    expect(c.expiresAt).toBeLessThanOrEqual(Date.now() + 60_000)
   })
 
   it('extracts error messages', () => {

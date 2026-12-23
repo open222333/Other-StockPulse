@@ -275,6 +275,9 @@ const query = useProjects(params)
 ## 登入與權限
 
 - token 存在 `localStorage`（`stockpulse:auth`）；請求自動帶 `Authorization: Bearer`
+- 登入回應的 `expires_in` 換算成到期時間存在 store（`expiresAt`）；`features/auth/expiry.ts` 在到期前 5 分鐘提示、到期自動登出
+- 設定頁「變更密碼」（`features/auth/change-password-card.tsx`）：成功後以回傳的新 session 取代 token
+- 管理後台「使用者」頁：`pages/admin/users.tsx`（`/admin/users`，只限 admin）
 - 任何請求回 401 → 清除登入狀態並導向 `/login?redirect=...&expired=1`
 - 登入後只會導向站內相對路徑（防 open redirect）
 - `hasRole(user, 'admin', 'operator')` 控制按鈕顯示；`nav.ts` 的 `roles` 控制選單

@@ -11,6 +11,16 @@ export async function fetchMe(): Promise<User> {
   return toUser(await api.get<Record<string, unknown>>('/auth/me'))
 }
 
+/** 變更密碼：後端回傳新的 session（其他裝置的登入全部失效），呼叫端以它取代目前 token */
+export async function changePassword(oldPassword: string, newPassword: string): Promise<Session> {
+  const raw = await api.post<Record<string, unknown>>('/auth/change-password', {
+    old_password: oldPassword,
+    new_password: newPassword,
+  })
+  const user = raw.user as Record<string, unknown> | undefined
+  return toSession(raw, String(user?.username ?? ''))
+}
+
 export interface RegisterInput {
   username: string
   password: string

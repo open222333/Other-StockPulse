@@ -40,7 +40,13 @@ export function toSession(raw: Raw, username: string): Session {
   const token = String(raw.access_token ?? raw.token ?? '')
   if (!token) throw new Error('登入回應缺少 token')
   const user = raw.user ? toUser(raw.user as Raw) : toUser({ username, role: raw.role })
-  return { token, refreshToken: (raw.refresh_token as string) ?? undefined, user }
+  const expiresIn = Number(raw.expires_in)
+  return {
+    token,
+    refreshToken: (raw.refresh_token as string) ?? undefined,
+    expiresAt: Number.isFinite(expiresIn) && expiresIn > 0 ? Date.now() + expiresIn * 1000 : undefined,
+    user,
+  }
 }
 
 /** 錯誤訊息：FastAPI detail（字串或驗證錯誤陣列）/ message / error */

@@ -26,5 +26,7 @@ export interface User {
 export interface Session {
   token: string
   refreshToken?: string
+  /** token 到期時間（epoch 毫秒）；後端沒給 expires_in 時為 undefined */
+  expiresAt?: number
   user: User
 }

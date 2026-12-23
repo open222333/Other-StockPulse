@@ -374,3 +374,35 @@ class WatchlistItemOut(BaseModel):
 
 class WatchlistOrderIn(BaseModel):
     symbols: list[str] = Field(description='依新順序排列的代號；未列出的排在後面，順序不變', max_length=500)
+
+
+# ── 管理後台：使用者 ──
+Role = Literal['admin', 'operator', 'viewer']
+
+
+class AdminUserOut(BaseModel):
+    id: str
+    username: str
+    name: str
+    email: str | None = None
+    role: Role
+    is_active: bool
+    created_at: datetime | None = None
+    last_login_at: datetime | None = None
+    watchlist_count: int = 0
+    webhook_count: int = 0
+
+
+class AdminUserPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    role: Role | None = None
+    is_active: bool | None = None
+
+
+class PasswordResetIn(BaseModel):
+    new_password: str | None = Field(default=None, min_length=8, max_length=256,
+                                     description='留空則產生一組臨時密碼（只回傳這一次）')
+
+
+class PasswordResetOut(BaseModel):
+    temporary_password: str | None = Field(None, description='系統產生的臨時密碼；有指定 new_password 時為 null')

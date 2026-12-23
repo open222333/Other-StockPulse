@@ -9,6 +9,8 @@ import type { Session, User } from '@/api/types'
 
 interface AuthState {
   token: string | null
+  /** token 到期時間（epoch 毫秒），見 features/auth/expiry.ts */
+  expiresAt: number | null
   user: User | null
   setSession: (s: Session) => void
   setUser: (u: User) => void
@@ -19,10 +21,11 @@ export const useAuth = create<AuthState>()(
   persist(
     (set) => ({
       token: null,
+      expiresAt: null,
       user: null,
-      setSession: (s) => set({ token: s.token, user: s.user }),
+      setSession: (s) => set({ token: s.token, user: s.user, expiresAt: s.expiresAt ?? null }),
       setUser: (user) => set({ user }),
-      clear: () => set({ token: null, user: null }),
+      clear: () => set({ token: null, user: null, expiresAt: null }),
     }),
     { name: 'stockpulse:auth', storage: createJSONStorage(() => localStorage) },
   ),
