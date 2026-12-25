@@ -4,7 +4,7 @@
 
 > 本網站僅提供資訊整合，不構成任何投資建議。
 
-待辦與待決定事項（含與 PersonalFinanceTracker 串接）見 [TODO.md](TODO.md)。
+待辦與待決定事項（含與 PersonalFinanceTracker 串接）存放在 `doc/todo` 分支的 `TODO.md`（`git show doc/todo:TODO.md`）。
 
 ## 專案結構
 
@@ -13,7 +13,6 @@ Other-StockPulse/
 ├── frontend/            # React + Vite + shadcn/ui（由 Template-ReactDashboard 建立）
 ├── backend/             # FastAPI + PostgreSQL/pgvector（由 Template-PythonVectorAPI 建立）
 ├── docs/                # 使用說明（webhooks.md、stockpulse-integration.md）
-├── TODO.md              # 待辦事項
 ├── docker-compose.yml   # web（nginx）+ api + db（+ 選用 ollama）
 └── .env.default         # 環境變數範本（複製為 .env）
 ```
@@ -24,7 +23,7 @@ Other-StockPulse/
 | 會員 | 自選股、追蹤通知（webhook）、設定（個人資訊、變更密碼、外觀） | 需登入（`/register` 註冊） |
 | 管理後台 | 爬蟲狀態（排程、資料來源、手動執行、執行紀錄）、外部推送來源、使用者（搜尋、改角色、停用、重設密碼）；AI 摘要設定（待做） | 管理員 |
 
-事件追蹤、AI 摘要尚未實作（見 TODO.md）。
+事件追蹤、AI 摘要尚未實作（見 `doc/todo` 分支的 TODO.md）。
 
 ## 資料與內容原則
 
